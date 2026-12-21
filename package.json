@@ -1,52 +1,9 @@
 {
-    "name": "interactive-map-trip",
-    "private": true,
-    "version": "2.1.0",
-    "type": "module",
-    "scripts": {
-        "dev": "vite",
-        "build": "tsc -b && vite build",
-        "lint": "eslint .",
-        "preview": "vite preview"
-    },
-    "dependencies": {
-        "@dnd-kit/core": "^6.3.1",
-        "@dnd-kit/modifiers": "^9.0.0",
-        "@dnd-kit/sortable": "^10.0.0",
-        "@dnd-kit/utilities": "^3.2.2",
-        "firebase": "^11.1.0",
-        "framer-motion": "^11.15.0",
-        "leaflet": "^1.9.4",
-        "leaflet-routing-machine": "^3.2.12",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "react-icons": "^5.4.0",
-        "react-leaflet": "^4.2.1",
-        "react-loading-skeleton": "^3.5.0",
-        "react-spinners": "^0.15.0"
-    },
-    "devDependencies": {
-        "@eslint/js": "^9.17.0",
-        "@semantic-release/git": "^10.0.1",
-        "@semantic-release/github": "^11.0.1",
-        "@types/leaflet": "^1.9.15",
-        "@types/leaflet-routing-machine": "^3.2.8",
-        "@types/react": "^18.3.17",
-        "@types/react-dom": "^18.3.5",
-        "@vitejs/plugin-react": "^4.3.4",
-        "autoprefixer": "^10.4.20",
-        "eslint": "^9.17.0",
-        "eslint-config-prettier": "^9.1.0",
-        "eslint-plugin-prettier": "^5.2.1",
-        "eslint-plugin-react-hooks": "^5.0.0",
-        "eslint-plugin-react-refresh": "^0.4.16",
-        "globals": "^15.13.0",
-        "postcss": "^8.4.49",
-        "sass": "^1.83.0",
-        "semantic-release": "^24.2.0",
-        "tailwindcss": "^3.4.17",
-        "typescript": "~5.6.2",
-        "typescript-eslint": "^8.18.1",
-        "vite": "^6.0.3"
-    }
+  "dependencies": {
+    "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/git": "^10.0.1",
+    "@semantic-release/github": "^11.0.6",
+    "semantic-release": "^24.2.9"
+  }
 }
