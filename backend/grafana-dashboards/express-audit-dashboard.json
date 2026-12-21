@@ -470,7 +470,7 @@
     {
       "id": 9,
       "type": "logs",
-      "title": "Audit events — full context",
+      "title": "Audit events - full context",
       "datasource": {
         "type": "loki",
         "uid": "loki"

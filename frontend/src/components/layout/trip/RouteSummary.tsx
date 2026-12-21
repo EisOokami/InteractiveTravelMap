@@ -124,7 +124,7 @@ export default function RouteSummary({
                 <h4 className="font-semibold">Trip travel totals</h4>
                 <p>
                     {totals.calculatedDays
-                        ? `${distance(totals.totalDistance)} · ${duration(totals.totalTime)}`
+                        ? `${distance(totals.totalDistance)} - ${duration(totals.totalTime)}`
                         : "No route metrics available"}
                 </p>
                 <p className="text-xs text-muted-foreground">
