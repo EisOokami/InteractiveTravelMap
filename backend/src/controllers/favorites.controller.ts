@@ -5,6 +5,9 @@ import { ResultSetHeader } from "mysql2";
 import { validateIdSchema } from "../validation/validation.js";
 import { ZodError } from "zod";
 
+const fromJson = <T>(value: T | string): T =>
+    typeof value === "string" ? (JSON.parse(value) as T) : value;
+
 export const getFavorites = async (req: IGetUserRequest, res: Response) => {
     try {
         const { id } = req.user;
@@ -29,18 +32,21 @@ export const getFavorites = async (req: IGetUserRequest, res: Response) => {
             `,
             [id],
         );
-        const result = favorites.map((favorite) => ({
-            ...favorite,
-            facilities: {
-                parking: !!JSON.parse(favorite.facilities).parking,
-                pet_friendly: !!JSON.parse(favorite.facilities).pet_friendly,
-                wheelchair_access: !!JSON.parse(favorite.facilities)
-                    .wheelchair_access,
-                wifi: !!JSON.parse(favorite.facilities).wifi,
-            },
-            price: +favorite.price,
-            working_hours: JSON.parse(favorite.working_hours),
-        }));
+        const result = favorites.map((favorite) => {
+            const facilities = fromJson(favorite.facilities);
+
+            return {
+                ...favorite,
+                facilities: {
+                    parking: !!facilities.parking,
+                    pet_friendly: !!facilities.pet_friendly,
+                    wheelchair_access: !!facilities.wheelchair_access,
+                    wifi: !!facilities.wifi,
+                },
+                price: +favorite.price,
+                working_hours: fromJson(favorite.working_hours),
+            };
+        });
 
         res.status(200).json(result);
     } catch (error) {
