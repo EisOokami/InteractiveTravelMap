@@ -1,14 +1,9 @@
-"use client";
-
 import Image from "next/image";
 import Link from "next/link";
-import { useTheme } from "next-themes";
 
 import { Button } from "@/components/ui/shadcn/button";
 
 export default function Hero() {
-    const { theme } = useTheme();
-
     return (
         <section
             id="hero"
@@ -36,28 +31,42 @@ export default function Hero() {
                 <div className="container mx-auto px-4">
                     <div className="relative w-full mt-12 md:mt-20 h-[600px] md:pb-[45%] md:h-auto border-t border-x rounded-t-xl md:rounded-t-3xl shadow-xl overflow-hidden">
                         <div className="absolute inset-0">
-                            <Image
-                                src={
-                                    theme === "dark"
-                                        ? "/map-page2.webp"
-                                        : "/map-page1.webp"
-                                }
-                                alt="map"
-                                width={1300}
-                                height={200}
-                                className="hidden md:block size-full object-cover object-top pointer-events-none select-none z-10"
-                            />
-                            <Image
-                                src={
-                                    theme === "dark"
-                                        ? "/mobile-map-page2.webp"
-                                        : "/mobile-map-page1.webp"
-                                }
-                                alt="map"
-                                width={450}
-                                height={600}
-                                className="md:hidden size-full object-cover object-top pointer-events-none select-none z-10"
-                            />
+                            <div className="hidden md:block size-full">
+                                <Image
+                                    src="/map-page1.webp"
+                                    alt="map"
+                                    width={1921}
+                                    height={1080}
+                                    unoptimized
+                                    className="block dark:hidden size-full object-cover object-top pointer-events-none select-none z-10"
+                                />
+                                <Image
+                                    src="/map-page2.webp"
+                                    alt="map"
+                                    width={1921}
+                                    height={1080}
+                                    unoptimized
+                                    className="hidden dark:block size-full object-cover object-top pointer-events-none select-none z-10"
+                                />
+                            </div>
+                            <div className="md:hidden size-full">
+                                <Image
+                                    src="/mobile-map-page1.webp"
+                                    alt="map"
+                                    width={1290}
+                                    height={2796}
+                                    unoptimized
+                                    className="block dark:hidden size-full object-cover object-top pointer-events-none select-none z-10"
+                                />
+                                <Image
+                                    src="/mobile-map-page2.webp"
+                                    alt="map"
+                                    width={1290}
+                                    height={2796}
+                                    unoptimized
+                                    className="hidden dark:block size-full object-cover object-top pointer-events-none select-none z-10"
+                                />
+                            </div>
                             <div className="md:hidden absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-background to-transparent z-20" />
                         </div>
                     </div>
