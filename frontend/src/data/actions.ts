@@ -324,9 +324,6 @@ const registerSchema = z.object({
         message:
             "You must accept the Terms & Conditions and confirm that you have read the Privacy Policy",
     }),
-    confirmAge: z.literal("on", {
-        message: "You must confirm that you are at least 18 years old",
-    }),
 });
 
 export async function registerAction(
@@ -339,7 +336,6 @@ export async function registerAction(
         email: formData.get("email"),
         password: formData.get("password"),
         terms: formData.get("terms"),
-        confirmAge: formData.get("confirmAge"),
     });
 
     if (!validatedFields.success) {
@@ -358,7 +354,6 @@ export async function registerAction(
         email: validatedFields.data.email,
         password: validatedFields.data.password,
         acceptTerms: true,
-        confirmAge: true,
     });
 
     if (!responseData) {

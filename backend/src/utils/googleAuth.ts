@@ -83,7 +83,6 @@ export async function findOrCreateGoogleUser(
     },
     consent: {
         termsAccepted: boolean;
-        ageConfirmed: boolean;
     },
 ): Promise<number | null> {
     const [byGoogleId] = await pool.execute<
@@ -113,7 +112,7 @@ export async function findOrCreateGoogleUser(
         return byEmail[0].id;
     }
 
-    if (!consent.termsAccepted || !consent.ageConfirmed) {
+    if (!consent.termsAccepted) {
         return null;
     }
 

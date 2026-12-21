@@ -1794,7 +1794,7 @@ export function googleAuthStart(req: Request, res: Response) {
     if (req.query.acceptTerms === "true") {
         res.cookie(
             "google_oauth_consent",
-            `${process.env.TERMS_VERSION}|${process.env.PRIVACY_VERSION}|${req.query.confirmAge === "true" ? 1 : 0}`,
+            `${process.env.TERMS_VERSION}|${process.env.PRIVACY_VERSION}`,
             {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === "production",
@@ -1822,12 +1822,9 @@ export async function googleAuthCallback(req: Request, res: Response) {
         res.clearCookie("google_oauth_state");
         res.clearCookie("google_oauth_consent");
 
-        const consentPrefix = `${process.env.TERMS_VERSION}|${process.env.PRIVACY_VERSION}`;
+        const expectedConsent = `${process.env.TERMS_VERSION}|${process.env.PRIVACY_VERSION}`;
         const consent = {
-            termsAccepted:
-                savedConsent === `${consentPrefix}|0` ||
-                savedConsent === `${consentPrefix}|1`,
-            ageConfirmed: savedConsent === `${consentPrefix}|1`,
+            termsAccepted: savedConsent === expectedConsent,
         };
 
         if (

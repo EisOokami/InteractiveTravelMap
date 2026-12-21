@@ -78,7 +78,6 @@ export interface IRegister {
     password: string;
     email: string;
     acceptTerms: true;
-    confirmAge: true;
 }
 
 export interface ILogin {

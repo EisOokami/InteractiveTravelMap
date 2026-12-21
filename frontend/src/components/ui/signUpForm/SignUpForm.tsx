@@ -34,7 +34,7 @@ const INITIAL_STATE: IBaseAction = {
 
 const OAUTH_ERRORS: Record<string, string> = {
     terms_required:
-        "To create an account with Google, accept the Terms & Conditions and confirm your age below, then continue with Google again.",
+        "To create an account with Google, accept the Terms & Conditions below, then continue with Google again.",
 };
 
 export default function SignUpForm({
@@ -42,8 +42,7 @@ export default function SignUpForm({
 }: Readonly<{ oauthError?: string }>) {
     const [googleTermsAccepted, setGoogleTermsAccepted] =
         useState<boolean>(false);
-    const [ageConfirmed, setAgeConfirmed] = useState<boolean>(false);
-    const googleSignUpAllowed = googleTermsAccepted && ageConfirmed;
+    const googleSignUpAllowed = googleTermsAccepted;
     const oauthErrorMessage = oauthError ? OAUTH_ERRORS[oauthError] : null;
     const [formState, formAction, isPending] = useActionState(
         registerAction,
@@ -153,24 +152,6 @@ export default function SignUpForm({
                         </Label>
                     </div>
                     <ZodErrors error={formState?.zodErrors?.terms} />
-                    <div className="flex items-start gap-2">
-                        <Checkbox
-                            id="confirmAge"
-                            name="confirmAge"
-                            checked={ageConfirmed}
-                            onCheckedChange={(checked) =>
-                                setAgeConfirmed(checked === true)
-                            }
-                            className={`mt-0.5 ${formState?.zodErrors?.confirmAge ? "border-red-500" : ""}`}
-                        />
-                        <Label
-                            htmlFor="confirmAge"
-                            className="text-sm font-normal leading-snug text-muted-foreground"
-                        >
-                            I am at least 18 years old.
-                        </Label>
-                    </div>
-                    <ZodErrors error={formState?.zodErrors?.confirmAge} />
                     {oauthErrorMessage && !formState?.message && (
                         <div className="flex items-center gap-2 text-sm rounded-md text-red-500">
                             <Info className="w-4 h-4 shrink-0" />
@@ -222,7 +203,7 @@ export default function SignUpForm({
                 >
                     {googleSignUpAllowed ? (
                         <a
-                            href={`${process.env.NEXT_PUBLIC_DB_URL}/auth/google?acceptTerms=true&confirmAge=true`}
+                            href={`${process.env.NEXT_PUBLIC_DB_URL}/auth/google?acceptTerms=true`}
                         >
                             <GoogleIcon className="size-4 mr-2" />
                             Continue with Google

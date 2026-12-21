@@ -24,9 +24,6 @@ export const registerSchema = z.object({
         message:
             "You must accept the Terms & Conditions and confirm that you have read the Privacy Policy",
     }),
-    confirmAge: z.literal(true, {
-        message: "You must confirm that you are at least 18 years old",
-    }),
 });
 
 export const acceptTermsSchema = z.object({
