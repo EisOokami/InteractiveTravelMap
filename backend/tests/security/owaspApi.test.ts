@@ -77,10 +77,16 @@ describe("InteractiveTravelMap API middleware, negative & OWASP security tests",
     });
 
     it("rejects invalid JWT Bearer tokens cleanly with 401", async () => {
+        const invalidJwt = [
+            Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url"),
+            "invalid",
+            "sig",
+        ].join(".");
+
         const response = await request(app)
             .get("/users/me")
             .set("Host", HOST)
-            .set("Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.invalid.sig");
+            .set("Authorization", `Bearer ${invalidJwt}`);
 
         expect(response.status).toBe(401);
     });

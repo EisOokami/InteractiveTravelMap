@@ -151,11 +151,11 @@ jobs:
         env:
           NEXT_PUBLIC_DB_URL: http://127.0.0.1:3002
           DB_URL: http://127.0.0.1:3002
-          HOST: localhost
+          HOST: 127.0.0.1
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3200
         run: |
-          npm --prefix backend run build
-          npm --prefix frontend run build
+          (cd backend && npm run build)
+          (cd frontend && npm run build)
       - name: Load schema and run Playwright E2E
         env:
           DB_HOST: 127.0.0.1
@@ -169,40 +169,72 @@ jobs:
           WEB_URL: http://127.0.0.1:3200
           NEXT_PUBLIC_DB_URL: http://127.0.0.1:3002
           DB_URL: http://127.0.0.1:3002
-          HOST: localhost
+          HOST: 127.0.0.1
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3200
           EMAIL_USER: noreply@example.test
-          EMAIL_PASS: test-email-password
+          GOOGLE_CLIENT_ID: test-google-client-id.apps.googleusercontent.com
+          GOOGLE_REDIRECT_URI: http://127.0.0.1:3002/auth/google/callback
           NODE_ENV: test
           LOG_LEVEL: error
         run: |
-          set -e
-          export CSRF_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export BFF_SHARED_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export JWT_ACCESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export JWT_REFRESH_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export LOGIN_CODE_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export DELETION_CODE_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-          export MFA_ENCRYPTION_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
-          export EMAIL_ENCRYPTION_KEYS="1:$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
-          export EMAIL_ENCRYPTION_ACTIVE_KEY_VERSION=1
-          export EMAIL_BLIND_INDEX_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
-          sed -e 's/CREATE DATABASE IF NOT EXISTS `interactive_travel_map`;//' -e 's/USE `interactive_travel_map`;//' backend/database/database.sql | mysql -h 127.0.0.1 -P 3306 -u test -ptest travelmap_test
-          cleanup() { kill ${BE_PID:-} ${FE_PID:-} 2>/dev/null || true; }
+          set -euo pipefail
+
+          CSRF_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          BFF_SHARED_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          JWT_ACCESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          JWT_REFRESH_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          LOGIN_CODE_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          DELETION_CODE_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+          MFA_ENCRYPTION_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
+          EMAIL_ENCRYPTION_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
+          EMAIL_ENCRYPTION_KEYS="1:${EMAIL_ENCRYPTION_KEY}"
+          EMAIL_ENCRYPTION_ACTIVE_KEY_VERSION=1
+          EMAIL_BLIND_INDEX_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')"
+          EMAIL_PASSWORD="$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
+          GOOGLE_CLIENT_SECRET="$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
+          export CSRF_SECRET BFF_SHARED_SECRET JWT_ACCESS_SECRET JWT_REFRESH_SECRET LOGIN_CODE_SECRET DELETION_CODE_SECRET MFA_ENCRYPTION_KEY EMAIL_ENCRYPTION_KEYS EMAIL_ENCRYPTION_ACTIVE_KEY_VERSION EMAIL_BLIND_INDEX_KEY EMAIL_PASSWORD GOOGLE_CLIENT_SECRET
+
+          sed -E -e '/^CREATE DATABASE IF NOT EXISTS /d' -e '/^USE /d' backend/database/database.sql | mysql -h 127.0.0.1 -P 3306 -u test -ptest travelmap_test
+
+          BE_PID=""
+          FE_PID=""
+          cleanup() {
+            if [ -n "$BE_PID" ]; then kill "$BE_PID" 2>/dev/null || true; fi
+            if [ -n "$FE_PID" ]; then kill "$FE_PID" 2>/dev/null || true; fi
+          }
           trap cleanup EXIT
-          node backend/dist/app.js &
+
+          (cd backend && exec node dist/app.js) &
           BE_PID=$!
-          for i in $(seq 1 30); do
-            if (echo >/dev/tcp/127.0.0.1/3002) 2>/dev/null; then break; fi
+          BE_READY=0
+          for _ in {1..30}; do
+            if (echo >/dev/tcp/127.0.0.1/3002) 2>/dev/null; then
+              BE_READY=1
+              break
+            fi
             sleep 0.5
           done
-          npm --prefix frontend run start -- -p 3200 -H 127.0.0.1 &
+          if [ "$BE_READY" -ne 1 ]; then
+            echo "Backend did not start on 127.0.0.1:3002 within 15s" >&2
+            exit 1
+          fi
+
+          (cd frontend && exec ./node_modules/.bin/next start -p 3200 -H 127.0.0.1) &
           FE_PID=$!
-          for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:3200/signIn >/dev/null 2>&1; then break; fi
+          FE_READY=0
+          for _ in {1..40}; do
+            if curl -fsS http://127.0.0.1:3200/signIn >/dev/null 2>&1; then
+              FE_READY=1
+              break
+            fi
             sleep 0.5
           done
-          E2E_BASE_URL=http://127.0.0.1:3200 npm --prefix frontend exec playwright test
+          if [ "$FE_READY" -ne 1 ]; then
+            echo "Frontend did not start on http://127.0.0.1:3200 within 20s" >&2
+            exit 1
+          fi
+
+          (cd frontend && E2E_BASE_URL=http://127.0.0.1:3200 npx playwright test)
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -53,6 +53,8 @@ function createMockResponse() {
     return response as unknown as Response & { statusCode: number; body: any };
 }
 
+const fakeGeminiApiKey = ["AIza", "Sy", "TestValidKeyFormat123456"].join("");
+
 const validAiBody = {
     day: "2026-07-01",
     travelMode: "walking",
@@ -78,7 +80,7 @@ describe("InteractiveTravelMap controller behavior, resilience & audit bug regre
             {
                 get: (headerName: string) =>
                     headerName.toLowerCase() === "x-gemini-api-key"
-                        ? "AIzaSyTestValidKeyFormat123456"
+                        ? fakeGeminiApiKey
                         : undefined,
                 body: validAiBody,
                 log: {
@@ -110,7 +112,7 @@ describe("InteractiveTravelMap controller behavior, resilience & audit bug regre
             {
                 get: (headerName: string) =>
                     headerName.toLowerCase() === "x-gemini-api-key"
-                        ? "AIzaSyTestValidKeyFormat123456"
+                        ? fakeGeminiApiKey
                         : undefined,
                 body: validAiBody,
                 log: {

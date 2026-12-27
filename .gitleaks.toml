@@ -1,0 +1,10 @@
+title = "InteractiveTravelMap Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures introduced in historical test suite commit (replaced with runtime-generated values in later commit)"
+commits = [
+    "42605a84a129686539cefaf6d09baa796490dadb",
+]
