@@ -369,7 +369,7 @@ export default function TripAssistant({
                             </Button>
                         </div>
                         {apiKeyError && (
-                            <p className="text-xs text-red-500">
+                            <p role="alert" className="text-xs text-red-500">
                                 {apiKeyError}
                             </p>
                         )}
@@ -480,9 +480,17 @@ export default function TripAssistant({
                     </Button>
                 )}
             </div>
-            {message && <p className="text-sm">{message}</p>}
+            {message && (
+                <p role="status" aria-live="polite" className="text-sm">
+                    {message}
+                </p>
+            )}
             {analysis && (
-                <div className="grid gap-3 text-sm">
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="grid gap-3 text-sm"
+                >
                     <p>{analysis.summary}</p>
                     <div>
                         <h4 className="font-medium">Suggested stop order</h4>

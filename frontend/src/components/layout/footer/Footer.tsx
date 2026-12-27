@@ -61,15 +61,23 @@ export default function Footer() {
                 <div className="flex justify-center items-center space-x-4 z-10">
                     <Link
                         href="https://github.com/EisOokami"
+                        aria-label="GitHub"
                         className="p-2 rounded-full bg-muted/50 hover:bg-muted transition-colors group"
                     >
-                        <Github className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                        <Github
+                            className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors"
+                            aria-hidden="true"
+                        />
                     </Link>
                     <Link
                         href="/"
+                        aria-label="LinkedIn"
                         className="p-2 rounded-full bg-muted/50 hover:bg-muted transition-colors group"
                     >
-                        <Linkedin className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                        <Linkedin
+                            className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors"
+                            aria-hidden="true"
+                        />
                     </Link>
                 </div>
                 <div className="text-center text-xs text-muted-foreground z-10">

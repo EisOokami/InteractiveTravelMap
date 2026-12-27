@@ -61,18 +61,25 @@ export default function PlaceCardTrip({
                         ref={setActivatorNodeRef}
                         {...attributes}
                         {...listeners}
+                        type="button"
+                        aria-label={`Reorder unavailable place #${placeId}`}
                         size="icon"
                         className="absolute top-3 left-3 bg-white/90 hover:bg-white dark:bg-dark-mode-black dark:hover:bg-gray-900 shadow-md cursor-grab active:cursor-grabbing z-10 touch-none"
                     >
-                        <Grip className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+                        <Grip
+                            className="w-4 h-4 text-gray-600 dark:text-gray-300"
+                            aria-hidden="true"
+                        />
                     </Button>
                     <Button
+                        type="button"
+                        aria-label={`Remove unavailable place #${placeId} from trip`}
                         size="icon"
                         variant="secondary"
                         onClick={onRemove}
                         className="absolute top-3 right-3 text-red-600 bg-white/90 hover:bg-red-50 dark:bg-dark-mode-black dark:hover:bg-gray-900 z-10"
                     >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </Button>
                     <p className="font-semibold">{`Unavailable place #${placeId}`}</p>
                     <p className="text-sm text-muted-foreground">
@@ -90,18 +97,25 @@ export default function PlaceCardTrip({
                     ref={setActivatorNodeRef}
                     {...attributes}
                     {...listeners}
+                    type="button"
+                    aria-label={`Reorder ${place.name}`}
                     size="icon"
                     className="absolute top-3 left-3 bg-white/90 hover:bg-white dark:bg-dark-mode-black dark:hover:bg-gray-900 shadow-md cursor-grab active:cursor-grabbing z-10 touch-none"
                 >
-                    <Grip className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+                    <Grip
+                        className="w-4 h-4 text-gray-600 dark:text-gray-300"
+                        aria-hidden="true"
+                    />
                 </Button>
                 <Button
+                    type="button"
+                    aria-label={`Remove ${place.name} from trip`}
                     size="icon"
                     variant="secondary"
                     onClick={onRemove}
                     className="absolute top-3 right-3 text-red-600 bg-white/90 hover:bg-red-50 dark:bg-dark-mode-black dark:hover:bg-gray-900 z-10"
                 >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </Button>
                 <div className="relative w-1/3 md:w-full max-w-48 md:max-w-full h-48 max-h-40 md:max-h-48 overflow-hidden">
                     <div className="relative w-full h-full">
@@ -115,8 +129,12 @@ export default function PlaceCardTrip({
                     </div>
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"></div>
                     <div className="absolute bottom-3 left-3 grid lg:flex items-center gap-1.5">
-                        <Badge className="gap-1 w-fit text-xs font-bold text-white bg-yellow-500 rounded-full shadow-lg">
-                            <Star className="w-3 h-3" fill="#fff" />
+                        <Badge className="gap-1 w-fit text-xs font-bold text-zinc-950 bg-yellow-500 rounded-full shadow-lg">
+                            <Star
+                                className="w-3 h-3"
+                                fill="currentColor"
+                                aria-hidden="true"
+                            />
                             {place.rating}
                         </Badge>
                         <Badge className="hidden sm:block w-fit text-xs font-semibold text-white bg-bright-blue rounded-full">
@@ -164,22 +182,37 @@ export default function PlaceCardTrip({
                     <div className="flex flex-wrap gap-2">
                         {place.facilities.parking && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <ParkingSquare className="w-3 h-3" />
+                                <ParkingSquare
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">Parking</span>
                             </Badge>
                         )}
                         {place.facilities.pet_friendly && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <PawPrint className="w-3 h-3" />
+                                <PawPrint
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">Pet friendly</span>
                             </Badge>
                         )}
                         {place.facilities.wheelchair_access && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <Accessibility className="w-3 h-3" />
+                                <Accessibility
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">
+                                    Wheelchair access
+                                </span>
                             </Badge>
                         )}
                         {place.facilities.wifi && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <Wifi className="w-3 h-3" />
+                                <Wifi className="w-3 h-3" aria-hidden="true" />
+                                <span className="sr-only">Wi-Fi</span>
                             </Badge>
                         )}
                     </div>

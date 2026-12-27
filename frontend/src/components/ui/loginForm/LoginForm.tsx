@@ -134,6 +134,7 @@ export default function LoginForm({
                                 <InputOTP
                                     maxLength={6}
                                     name="token"
+                                    aria-label="Verification code"
                                     autoFocus
                                     onComplete={handleOtpComplete}
                                 >
@@ -151,9 +152,13 @@ export default function LoginForm({
                         <ZodErrors error={formState?.zodErrors?.token} />
                         {formState?.message && (
                             <div
+                                role="alert"
                                 className={`flex items-center gap-2 text-sm rounded-md ${formState?.status === "error" ? "text-red-500" : "text-yellow-300"}`}
                             >
-                                <Info className="w-4 h-4 shrink-0" />
+                                <Info
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 <p>{formState?.message}</p>
                             </div>
                         )}
@@ -221,6 +226,7 @@ export default function LoginForm({
                             name="email"
                             type="email"
                             placeholder="name@example.com"
+                            aria-invalid={!!formState?.zodErrors?.email}
                             className={
                                 formState?.zodErrors?.email
                                     ? "border-red-500"
@@ -247,6 +253,7 @@ export default function LoginForm({
                         <PasswordInput
                             id="password"
                             name="password"
+                            aria-invalid={!!formState?.zodErrors?.password}
                             className={
                                 formState?.zodErrors?.password
                                     ? "border-red-500"
@@ -263,9 +270,10 @@ export default function LoginForm({
                     </div>
                     {formState?.message && (
                         <div
+                            role="alert"
                             className={`flex items-center gap-2 text-sm rounded-md ${formState?.status === "error" ? "text-red-500" : formState?.status === "success" ? "text-green-500" : "text-yellow-300"}`}
                         >
-                            <Info className="w-4 h-4" />
+                            <Info className="w-4 h-4" aria-hidden="true" />
                             <p>{formState?.message}</p>
                         </div>
                     )}
@@ -341,8 +349,14 @@ export default function LoginForm({
                     <div className="flex-1 h-px bg-border" />
                 </div>
                 {oauthErrorMessage && !formState?.message && (
-                    <div className="flex items-center gap-2 mb-3 text-sm rounded-md text-red-500">
-                        <Info className="w-4 h-4 shrink-0" />
+                    <div
+                        role="alert"
+                        className="flex items-center gap-2 mb-3 text-sm rounded-md text-red-500"
+                    >
+                        <Info
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                        />
                         <p>{oauthErrorMessage}</p>
                     </div>
                 )}

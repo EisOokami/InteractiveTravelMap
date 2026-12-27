@@ -161,6 +161,11 @@
             border-color: $gray-400;
         }
 
+        &:focus-visible {
+            outline: 2px solid $leaflet-blue;
+            outline-offset: 2px;
+        }
+
         &:checked {
             background-color: $leaflet-blue;
             border-color: $leaflet-blue;

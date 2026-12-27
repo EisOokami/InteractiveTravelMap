@@ -85,7 +85,10 @@ export default function RouteSummary({
                 </div>
             </dl>
             {plan.issues.length > 0 ? (
-                <div className="text-sm text-amber-800 dark:text-amber-300">
+                <div
+                    role="alert"
+                    className="text-sm text-amber-800 dark:text-amber-300"
+                >
                     <p>
                         Route not calculated. Resolve these stops to keep your
                         full itinerary:
@@ -97,17 +100,28 @@ export default function RouteSummary({
                     </ul>
                 </div>
             ) : plan.stopCount < 2 ? (
-                <p className="text-sm text-muted-foreground">
+                <p
+                    role="status"
+                    aria-live="polite"
+                    className="text-sm text-muted-foreground"
+                >
                     {plan.stopCount
                         ? "One stop: no travel route is needed."
                         : "Add at least two stops to calculate a route."}
                 </p>
             ) : loading ? (
-                <p className="text-sm text-muted-foreground">
+                <p
+                    role="status"
+                    aria-live="polite"
+                    className="text-sm text-muted-foreground"
+                >
                     Calculating route...
                 </p>
             ) : result !== undefined && result.status === "error" ? (
-                <div className="grid justify-items-start gap-2 text-sm">
+                <div
+                    role="alert"
+                    className="grid justify-items-start gap-2 text-sm"
+                >
                     <p className="text-red-600 dark:text-red-400">
                         {result.message}
                     </p>
@@ -116,10 +130,19 @@ export default function RouteSummary({
                     </Button>
                 </div>
             ) : !metrics ? (
-                <p className="text-sm text-muted-foreground">
+                <p
+                    role="status"
+                    aria-live="polite"
+                    className="text-sm text-muted-foreground"
+                >
                     Waiting for route calculation.
                 </p>
-            ) : null}
+            ) : (
+                <p className="sr-only" role="status" aria-live="polite">
+                    Route ready: {distance(metrics.totalDistance)},{" "}
+                    {duration(metrics.totalTime)}.
+                </p>
+            )}
             <div className="grid gap-1 border-t border-gray-200 dark:border-gray-700 pt-3 text-sm">
                 <h4 className="font-semibold">Trip travel totals</h4>
                 <p>

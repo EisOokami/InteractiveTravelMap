@@ -200,13 +200,20 @@ export default function PlaceFilterAndSort({
                 <ScrollArea className="h-[calc(100vh-180px)] mt-6">
                     <div className="grid gap-6 px-1">
                         <div className="grid gap-2">
-                            <Label>Search by name</Label>
+                            <Label htmlFor="filter-search-name">
+                                Search by name
+                            </Label>
                             <div className="relative">
-                                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                                <Search
+                                    className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
+                                    aria-hidden="true"
+                                />
                                 <Input
+                                    id="filter-search-name"
                                     placeholder="Type name..."
                                     className="pl-9"
                                     value={searchQuery}
+                                    aria-invalid={!!nameError}
                                     onChange={(e) =>
                                         setSearchQuery(e.target.value)
                                     }
@@ -215,14 +222,14 @@ export default function PlaceFilterAndSort({
                             </div>
                         </div>
                         <div className="grid gap-2">
-                            <Label>Sort</Label>
+                            <Label htmlFor="filter-sort">Sort</Label>
                             <Select
                                 value={selectedSort}
                                 onValueChange={(value) =>
                                     setSelectedSort(value as SortOption)
                                 }
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="filter-sort">
                                     <SelectValue placeholder="Sorting" />
                                 </SelectTrigger>
                                 <SelectContent className="z-[1050]">
@@ -270,12 +277,12 @@ export default function PlaceFilterAndSort({
                             </Select>
                         </div>
                         <div className="grid gap-2">
-                            <Label>Category</Label>
+                            <Label htmlFor="filter-category">Category</Label>
                             <Select
                                 value={selectedCategory}
                                 onValueChange={setSelectedCategory}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="filter-category">
                                     <SelectValue placeholder="All categories" />
                                 </SelectTrigger>
                                 <SelectContent className="z-[1050]">
@@ -292,12 +299,12 @@ export default function PlaceFilterAndSort({
                             </Select>
                         </div>
                         <div className="grid gap-2">
-                            <Label>Location</Label>
+                            <Label htmlFor="filter-location">Location</Label>
                             <Select
                                 value={selectedLocation}
                                 onValueChange={setSelectedLocation}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="filter-location">
                                     <SelectValue placeholder="All locations" />
                                 </SelectTrigger>
                                 <SelectContent className="z-[1050]">
@@ -319,12 +326,13 @@ export default function PlaceFilterAndSort({
                         <Separator />
                         <div className="grid gap-4">
                             <div className="flex justify-between">
-                                <Label>Max Price</Label>
+                                <Label id="filter-price-label">Max Price</Label>
                                 <span className="text-sm text-muted-foreground">
                                     {priceRange[0]} - {priceRange[1]} $
                                 </span>
                             </div>
                             <Slider
+                                aria-labelledby="filter-price-label"
                                 value={priceRange}
                                 max={maxPrice}
                                 step={10}

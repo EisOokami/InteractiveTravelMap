@@ -165,7 +165,10 @@ export default function Trip({ places, userData }: Readonly<TripProps>) {
             </div>
             <div className="custom-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 grid content-start gap-5">
                 {storageError && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-800 dark:text-amber-300">
+                    <div
+                        role="alert"
+                        className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-800 dark:text-amber-300"
+                    >
                         {storageError}{" "}
                         {hydrationStatus === "error" &&
                             "Changes will be temporary until saved trips can be recovered."}
@@ -197,6 +200,8 @@ export default function Trip({ places, userData }: Readonly<TripProps>) {
                                 {trip.days.map((item) => (
                                     <Button
                                         key={item.date}
+                                        type="button"
+                                        aria-pressed={item.date === selectedDay}
                                         variant="outline"
                                         className={`h-auto min-h-14 items-start flex-col gap-1 whitespace-normal text-left ${item.date === selectedDay ? "border-bright-blue bg-bright-blue text-white hover:bg-blue-600 hover:text-white" : ""}`}
                                         onClick={() => {

@@ -72,14 +72,26 @@ export default function PlaceDetails({
             <div className="custom-scroll h-full overflow-y-auto">
                 <div className="absolute top-4 left-4 flex gap-2">
                     <Button
+                        type="button"
+                        aria-label="Back to list"
                         className="bg-bright-blue hover:bg-blue-600 rounded-full z-50 shadow-lg"
                         size="icon"
                         onClick={handleOpenPlaceDetails}
                     >
-                        <ArrowLeft className="w-10 h-10 text-white" />
+                        <ArrowLeft
+                            className="w-10 h-10 text-white"
+                            aria-hidden="true"
+                        />
                     </Button>
                     {userData.status === "success" && userData.data && (
                         <Button
+                            type="button"
+                            aria-label={
+                                isFavorite
+                                    ? `Remove ${placeDetailsData.name} from favorites`
+                                    : `Add ${placeDetailsData.name} to favorites`
+                            }
+                            aria-pressed={isFavorite}
                             className="text-red-500 bg-white/90 dark:bg-dark-mode-black/90 rounded-full shadow-lg z-50"
                             size="icon"
                             variant="secondary"
@@ -92,6 +104,7 @@ export default function PlaceDetails({
                             <Heart
                                 fill={isFavorite ? "#ef4444" : "transparent"}
                                 className="w-6 h-6"
+                                aria-hidden="true"
                             />
                         </Button>
                     )}
@@ -109,8 +122,12 @@ export default function PlaceDetails({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
                     <div className="absolute bottom-4 left-4 right-4">
                         <div className="flex items-center gap-2 mb-2">
-                            <Badge className="gap-1 text-sm font-semibold bg-yellow-500 text-white rounded-full">
-                                <Star className="w-4 h-4" fill="#fff" />
+                            <Badge className="gap-1 text-sm font-semibold bg-yellow-500 text-zinc-950 rounded-full">
+                                <Star
+                                    className="w-4 h-4"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                />
                                 {placeDetailsData.rating}
                             </Badge>
                             <Badge className="text-sm text-white font-semibold bg-bright-blue rounded-full">

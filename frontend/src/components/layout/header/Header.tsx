@@ -79,8 +79,13 @@ export default function Header() {
                     <DarkModeBtn variant="outline" size="icon" />
                     <Sheet>
                         <SheetTrigger asChild>
-                            <Button variant="ghost" size="icon">
-                                <Menu className="h-6 w-6" />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Open navigation menu"
+                            >
+                                <Menu className="h-6 w-6" aria-hidden="true" />
                             </Button>
                         </SheetTrigger>
                         <SheetContent

@@ -75,13 +75,19 @@ export default function PlaceCard({
     };
 
     return (
-        <div
-            onClick={onAddToTrip ? undefined : () => handleZoomLocation(place)}
-            className={`flex flex-col min-w-0 bg-white dark:bg-dark-mode-black border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm hover:shadow-md transition-all group ${onAddToTrip ? "" : "cursor-pointer"}`}
+        <article
+            className="relative flex flex-col min-w-0 bg-white dark:bg-dark-mode-black border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm hover:shadow-md transition-all group"
         >
             <div className="relative min-h-48 overflow-hidden rounded-t-xl">
                 {userData.status === "success" && userData.data && (
                     <Button
+                        type="button"
+                        aria-label={
+                            isFavorite
+                                ? `Remove ${place.name} from favorites`
+                                : `Add ${place.name} to favorites`
+                        }
+                        aria-pressed={isFavorite}
                         onClick={(e) => {
                             e.stopPropagation();
 
@@ -95,6 +101,7 @@ export default function PlaceCard({
                         <Heart
                             fill={isFavorite ? "#ef4444" : "transparent"}
                             className="w-4 h-4"
+                            aria-hidden="true"
                         />
                     </Button>
                 )}
@@ -108,8 +115,12 @@ export default function PlaceCard({
                     />
                 </div>
                 <div className="absolute bottom-3 left-3 grid lg:flex items-center gap-1.5">
-                    <Badge className="gap-1 w-fit text-xs font-bold text-white bg-yellow-500 rounded-full shadow-lg">
-                        <Star className="w-3 h-3" fill="#fff" />
+                    <Badge className="gap-1 w-fit text-xs font-bold text-zinc-950 bg-yellow-500 rounded-full shadow-lg">
+                        <Star
+                            className="w-3 h-3"
+                            fill="currentColor"
+                            aria-hidden="true"
+                        />
                         {place.rating}
                     </Badge>
                     <Badge className="w-fit text-xs font-semibold text-white bg-bright-blue rounded-full">
@@ -120,7 +131,17 @@ export default function PlaceCard({
             <div className="grid content-between h-full p-4">
                 <div>
                     <h3 className="mb-2 text-lg font-bold text-black dark:text-white line-clamp-2">
-                        {place.name}
+                        {onAddToTrip ? (
+                            place.name
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => handleZoomLocation(place)}
+                                className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded after:absolute after:inset-0 after:z-10"
+                            >
+                                {place.name}
+                            </button>
+                        )}
                     </h3>
                     <p className="mb-3 text-sm text-gray-600 dark:text-gray-400 line-clamp-2">
                         {place.description_short}
@@ -148,22 +169,37 @@ export default function PlaceCard({
                     <div className="flex flex-wrap gap-2 mt-3">
                         {place.facilities.parking && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <ParkingSquare className="w-3 h-3" />
+                                <ParkingSquare
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">Parking</span>
                             </Badge>
                         )}
                         {place.facilities.pet_friendly && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <PawPrint className="w-3 h-3" />
+                                <PawPrint
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">Pet friendly</span>
                             </Badge>
                         )}
                         {place.facilities.wheelchair_access && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <Accessibility className="w-3 h-3" />
+                                <Accessibility
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                />
+                                <span className="sr-only">
+                                    Wheelchair access
+                                </span>
                             </Badge>
                         )}
                         {place.facilities.wifi && (
                             <Badge className="px-1.5 py-1 text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 rounded">
-                                <Wifi className="w-3 h-3" />
+                                <Wifi className="w-3 h-3" aria-hidden="true" />
+                                <span className="sr-only">Wi-Fi</span>
                             </Badge>
                         )}
                     </div>
@@ -172,19 +208,24 @@ export default function PlaceCard({
             {onAddToTrip && (
                 <div className="px-4 pb-4">
                     <Button
+                        type="button"
                         disabled={isInTripDay}
-                        className="w-full bg-bright-blue text-white hover:bg-blue-600"
+                        className="relative z-20 w-full bg-bright-blue text-white hover:bg-blue-600"
                         onClick={(event) => {
                             event.stopPropagation();
 
                             onAddToTrip();
                         }}
                     >
-                        {isInTripDay ? <Check /> : <Plus />}
+                        {isInTripDay ? (
+                            <Check aria-hidden="true" />
+                        ) : (
+                            <Plus aria-hidden="true" />
+                        )}
                         {isInTripDay ? "Added" : "Add to day"}
                     </Button>
                 </div>
             )}
-        </div>
+        </article>
     );
 }

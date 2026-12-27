@@ -9,7 +9,7 @@ export default async function HomePage() {
     return (
         <>
             <Header />
-            <main>
+            <main id="main-content" tabIndex={-1}>
                 <Hero />
                 <Features />
                 <HowItWorks />

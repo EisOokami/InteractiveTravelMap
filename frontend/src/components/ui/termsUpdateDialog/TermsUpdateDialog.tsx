@@ -98,8 +98,14 @@ export default function TermsUpdateDialog() {
                     </Label>
                 </div>
                 {message && (
-                    <div className="flex items-center gap-2 text-sm text-red-500">
-                        <Info className="size-4 shrink-0" />
+                    <div
+                        role="alert"
+                        className="flex items-center gap-2 text-sm text-red-500"
+                    >
+                        <Info
+                            className="size-4 shrink-0"
+                            aria-hidden="true"
+                        />
                         <p>{message}</p>
                     </div>
                 )}

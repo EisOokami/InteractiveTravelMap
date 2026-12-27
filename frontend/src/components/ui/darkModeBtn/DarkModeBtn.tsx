@@ -32,6 +32,8 @@ export default function DarkModeBtn({
 
     return (
         <Button
+            type="button"
+            aria-label="Toggle color theme"
             variant={variant}
             size={size}
             className={cn(
@@ -40,7 +42,11 @@ export default function DarkModeBtn({
             )}
             onClick={toggleDarkMode}
         >
-            {theme === "dark" ? <Moon /> : <Sun />}
+            {theme === "dark" ? (
+                <Moon aria-hidden="true" />
+            ) : (
+                <Sun aria-hidden="true" />
+            )}
         </Button>
     );
 }

@@ -98,10 +98,18 @@ export default function Map({ places, mapRef }: Readonly<MapProps>) {
             }
         };
 
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                mapRef?.current?.closePopup();
+            }
+        };
+
         document.addEventListener("mousedown", handleClickOutside);
+        document.addEventListener("keydown", handleEscape);
 
         return () => {
             document.removeEventListener("mousedown", handleClickOutside);
+            document.removeEventListener("keydown", handleEscape);
         };
     }, [mapRef]);
 
@@ -158,6 +166,8 @@ export default function Map({ places, mapRef }: Readonly<MapProps>) {
                 <Marker
                     key={place.id}
                     position={coordinates}
+                    title={place.name}
+                    alt={place.name}
                     icon={divIcon({
                         html: renderToString(
                             <div
@@ -165,7 +175,7 @@ export default function Map({ places, mapRef }: Readonly<MapProps>) {
                                     coordinates[0] === zoomLocationX &&
                                     coordinates[1] === zoomLocationY &&
                                     openPlaceDetails
-                                        ? "ring-4 ring-blue-300 ring-opacity-70 scale-110 animate-bounce"
+                                        ? "ring-4 ring-blue-300 ring-opacity-70 scale-110 motion-safe:animate-bounce"
                                         : ""
                                 }`}
                             >
@@ -188,6 +198,15 @@ export default function Map({ places, mapRef }: Readonly<MapProps>) {
                     eventHandlers={{
                         click: () =>
                             handleZoomLocation(coordinates[0], coordinates[1]),
+                        popupopen: (event) => {
+                            const popupElement = event.popup.getElement();
+                            const firstFocusable =
+                                popupElement?.querySelector<HTMLElement>(
+                                    "button, a[href], [tabindex]:not([tabindex='-1'])",
+                                );
+
+                            firstFocusable?.focus();
+                        },
                     }}
                 >
                     <Popup className="custom-popup" closeButton={true}>
@@ -203,10 +222,11 @@ export default function Map({ places, mapRef }: Readonly<MapProps>) {
                                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
                                 <div className="absolute bottom-4 left-4 right-4">
                                     <div className="flex items-center gap-2">
-                                        <div className="flex items-center gap-1 px-3 py-1 text-xs md:text-sm font-semibold text-white bg-yellow-500 rounded-full">
+                                        <div className="flex items-center gap-1 px-3 py-1 text-xs md:text-sm font-semibold text-zinc-950 bg-yellow-500 rounded-full">
                                             <Star
                                                 className="w-3 md:w-4 h-3 md:h-4"
-                                                fill="#fff"
+                                                fill="currentColor"
+                                                aria-hidden="true"
                                             />
                                             {place.rating}
                                         </div>

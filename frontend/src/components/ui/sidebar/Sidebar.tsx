@@ -16,9 +16,13 @@ const Profile = dynamic(() => import("@/components/ui/profile/Profile"), {
 
 interface SidebarProps {
     userData?: IUser;
+    navLabel?: string;
 }
 
-export default function Sidebar({ userData }: Readonly<SidebarProps>) {
+export default function Sidebar({
+    userData,
+    navLabel = "Map navigation",
+}: Readonly<SidebarProps>) {
     const setIsPlaceDetailsLoading = useMapStore(
         (state) => state.setIsPlaceDetailsLoading,
     );
@@ -122,43 +126,66 @@ export default function Sidebar({ userData }: Readonly<SidebarProps>) {
         : "border-white dark:border-dark-mode-black";
 
     return (
-        <nav className="md:flex flex-col items-center md:py-5 font-mono bg-white dark:bg-dark-mode-black border-t-2 border-b-2 md:border-t-0 md:border-b-0 md:border-r-2 dark:border-dark-mode-gray-2 z-30 transition">
+        <nav
+            aria-label={navLabel}
+            className="md:flex flex-col items-center md:py-5 font-mono bg-white dark:bg-dark-mode-black border-t-2 border-b-2 md:border-t-0 md:border-b-0 md:border-r-2 dark:border-dark-mode-gray-2 z-30 transition"
+        >
             <ul className="flex md:flex-col justify-around md:justify-center h-full">
-                <li
-                    className={`${styles.sidebar__option} ${styleIsActiveMap}`}
-                    onClick={handleOpenMap}
-                >
-                    <Map />
-                    <div
-                        className={styles["sidebar__option--bg-gradient"]}
-                    ></div>
+                <li>
+                    <button
+                        type="button"
+                        aria-label="Map"
+                        aria-pressed={!openSearch && !openTrip && !openFavorite}
+                        onClick={handleOpenMap}
+                        className={`${styles.sidebar__option} ${styleIsActiveMap} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+                    >
+                        <Map aria-hidden="true" />
+                        <div
+                            className={styles["sidebar__option--bg-gradient"]}
+                        ></div>
+                    </button>
                 </li>
-                <li
-                    className={`${styles.sidebar__option} ${styleIsActiveSearch}`}
-                    onClick={handleOpenSearch}
-                >
-                    <Search />
-                    <div
-                        className={styles["sidebar__option--bg-gradient"]}
-                    ></div>
+                <li>
+                    <button
+                        type="button"
+                        aria-label="Search places"
+                        aria-pressed={openSearch}
+                        onClick={handleOpenSearch}
+                        className={`${styles.sidebar__option} ${styleIsActiveSearch} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+                    >
+                        <Search aria-hidden="true" />
+                        <div
+                            className={styles["sidebar__option--bg-gradient"]}
+                        ></div>
+                    </button>
                 </li>
-                <li
-                    className={`${styles.sidebar__option} ${styleIsActiveTrip}`}
-                    onClick={handleOpenTrip}
-                >
-                    <Route />
-                    <div
-                        className={styles["sidebar__option--bg-gradient"]}
-                    ></div>
+                <li>
+                    <button
+                        type="button"
+                        aria-label="Trip planner"
+                        aria-pressed={openTrip}
+                        onClick={handleOpenTrip}
+                        className={`${styles.sidebar__option} ${styleIsActiveTrip} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+                    >
+                        <Route aria-hidden="true" />
+                        <div
+                            className={styles["sidebar__option--bg-gradient"]}
+                        ></div>
+                    </button>
                 </li>
-                <li
-                    className={`${styles.sidebar__option} ${styleIsActiveFavorite}`}
-                    onClick={handleOpenFavorite}
-                >
-                    <Bookmark />
-                    <div
-                        className={styles["sidebar__option--bg-gradient"]}
-                    ></div>
+                <li>
+                    <button
+                        type="button"
+                        aria-label="Favorites"
+                        aria-pressed={openFavorite}
+                        onClick={handleOpenFavorite}
+                        className={`${styles.sidebar__option} ${styleIsActiveFavorite} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+                    >
+                        <Bookmark aria-hidden="true" />
+                        <div
+                            className={styles["sidebar__option--bg-gradient"]}
+                        ></div>
+                    </button>
                 </li>
             </ul>
             <div className="hidden md:block">

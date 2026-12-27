@@ -386,7 +386,7 @@ export default function LegalDocument({
                     <DarkModeBtn variant="outline" size="icon" />
                 </div>
             </header>
-            <main id="main" className="flex-1">
+            <main id="main-content" tabIndex={-1} className="flex-1">
                 <section className="pt-28 pb-12 md:pt-36 md:pb-16">
                     <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
                         <article

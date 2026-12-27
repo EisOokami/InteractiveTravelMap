@@ -19,6 +19,8 @@ export default function TransportButton({
 }: Readonly<TransportButtonProps>) {
     return (
         <Button
+            type="button"
+            aria-pressed={transportMode === id}
             onClick={() => setTransportMode(id)}
             className={`flex flex-col justify-center items-center gap-2 p-2 md:p-4 h-full font-medium rounded-lg transition-all [&_svg]:size-5 md:[&_svg]:size-6 ${
                 transportMode === id

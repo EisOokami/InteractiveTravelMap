@@ -6,6 +6,7 @@ import { IUser } from "@/interfaces/interfaces";
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/shadcn/dialog";
@@ -48,6 +49,9 @@ export function AccountSettingsModal({
                     <DialogTitle className="text-xl font-semibold">
                         Settings
                     </DialogTitle>
+                    <DialogDescription className="sr-only">
+                        Manage your profile, security, and account settings.
+                    </DialogDescription>
                 </DialogHeader>
                 <Tabs defaultValue="profile" className="w-full">
                     <div className="border-b">

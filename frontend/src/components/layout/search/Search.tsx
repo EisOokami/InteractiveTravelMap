@@ -52,7 +52,11 @@ export default function Search({ places, userData }: Readonly<SearchProps>) {
             </div>
             {filteredPlaces.length > 0 && (
                 <div className="px-6 py-2 md:py-4 bg-gray-50 dark:bg-dark-mode-black/50 border-t dark:border-gray-800">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+                    <p
+                        role="status"
+                        aria-live="polite"
+                        className="text-sm text-gray-600 dark:text-gray-400 text-center"
+                    >
                         Found{" "}
                         <span className="font-semibold text-black dark:text-white">
                             {filteredPlaces.length}

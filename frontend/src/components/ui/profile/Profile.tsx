@@ -66,8 +66,14 @@ export default function Profile({ userData }: Readonly<ProfileProps>) {
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={
+                            userData?.status === "success" && userData.data
+                                ? "Account menu"
+                                : "Sign in or register"
+                        }
                         className="relative h-min rounded-full"
                     >
                         <Avatar>
@@ -78,7 +84,7 @@ export default function Profile({ userData }: Readonly<ProfileProps>) {
                                     userData.status === "success" &&
                                     userData.data
                                         ? userData.data.username.slice(0, 4)
-                                        : "quest"
+                                        : "Guest"
                                 }
                             />
                             <AvatarFallback className="text-sm bg-white dark:bg-dark-mode-black border-2 transition-colors">
@@ -86,7 +92,7 @@ export default function Profile({ userData }: Readonly<ProfileProps>) {
                                 userData.status === "success" &&
                                 userData.data
                                     ? userData.data.username.slice(0, 4)
-                                    : "Quest"}
+                                    : "Guest"}
                             </AvatarFallback>
                         </Avatar>
                         {userData &&

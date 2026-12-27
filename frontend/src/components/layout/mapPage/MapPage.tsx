@@ -101,6 +101,8 @@ function MapPageContent({ placesData, userData }: Readonly<MapPageProps>) {
         (state) => state.setOpenPlaceDetails,
     );
     const setOpenSearch = useMapStore((state) => state.setOpenSearch);
+    const setOpenTrip = useMapStore((state) => state.setOpenTrip);
+    const setOpenFavorite = useMapStore((state) => state.setOpenFavorite);
     const [placeDetailsData, setPlaceDetailsData] = useState<IPlace | null>(
         null,
     );
@@ -187,6 +189,57 @@ function MapPageContent({ placesData, userData }: Readonly<MapPageProps>) {
         };
     }, [placeId, setIsPlaceDetailsLoading]);
 
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.defaultPrevented) {
+                return;
+            }
+
+            if (
+                document.querySelector('[role="dialog"], [role="alertdialog"]')
+            ) {
+                return;
+            }
+
+            if (openPlaceDetails) {
+                setOpenPlaceDetails(false);
+
+                return;
+            }
+
+            if (openSearch) {
+                setOpenSearch(false);
+
+                return;
+            }
+
+            if (openTrip) {
+                setOpenTrip(false);
+
+                return;
+            }
+
+            if (openFavorite) {
+                setOpenFavorite(false);
+            }
+        };
+
+        document.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [
+        openPlaceDetails,
+        openSearch,
+        openTrip,
+        openFavorite,
+        setOpenPlaceDetails,
+        setOpenSearch,
+        setOpenTrip,
+        setOpenFavorite,
+    ]);
+
     return (
         <div className="flex flex-col h-svh">
             {userData.status === "success" &&
@@ -195,7 +248,7 @@ function MapPageContent({ placesData, userData }: Readonly<MapPageProps>) {
                 )}
             <div className="grow flex">
                 <div className="hidden md:flex">
-                    <Sidebar userData={userData} />
+                    <Sidebar userData={userData} navLabel="Map navigation" />
                 </div>
                 <AnimatePresence>
                     {openSearch && (
@@ -287,7 +340,11 @@ function MapPageContent({ placesData, userData }: Readonly<MapPageProps>) {
                             </motion.div>
                         ))}
                 </AnimatePresence>
-                <main className="md:relative grow h-full">
+                <main
+                    id="main-content"
+                    tabIndex={-1}
+                    className="md:relative grow h-full"
+                >
                     <Map places={placesData} mapRef={mapRef} />
                     <DarkModeBtn
                         variant="secondary"
@@ -299,7 +356,7 @@ function MapPageContent({ placesData, userData }: Readonly<MapPageProps>) {
                 </main>
             </div>
             <div className="md:hidden">
-                <Sidebar />
+                <Sidebar navLabel="Mobile map navigation" />
             </div>
         </div>
     );
