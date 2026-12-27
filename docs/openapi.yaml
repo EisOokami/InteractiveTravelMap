@@ -1,0 +1,2446 @@
+openapi: "3.1.0"
+info:
+  title: InteractiveTravelMap API
+  version: "0.0.0"
+  description: |
+    REST API specification for the **InteractiveTravelMap** backend (Express 5, TypeScript, MySQL).
+
+    ### Authentication & Security Model
+    - **Access Token (JWT)**: Protected endpoints require `Authorization: Bearer <accessToken>`.
+    - **Refresh Token Cookie**: Rotation and logout read the `refreshToken` httpOnly cookie.
+    - **CSRF Protection**: State-changing routes protected by `verifyCsrf` require the double-submit `csrfToken` cookie (auto-issued by the server) to match the `X-CSRF-Token` request header.
+    - **BYOK AI Key**: The AI Trip Assistant endpoint requires the caller's own Gemini API key via the `x-gemini-api-key` header (no server-side key is stored).
+    - **Host Validation**: Requests must include a `Host` header present in the server's `HOSTS` allowlist.
+    - **Email Encryption**: User email addresses are stored encrypted at rest (AES-256-GCM) with HMAC-SHA-256 blind indexes.
+
+    ### Rate Limiting
+    A global rate limiter (300 requests / 15 min per user or IP) and stricter per-route limiters apply. Exceeded limits return HTTP `429` with `StandardRateLimitError`.
+
+    ### Production Toggle
+    Swagger UI and `/api-docs.json` are enabled by default in development and disabled by default in production (`ENABLE_SWAGGER=true|false`).
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:3001
+    description: Local development server
+  - url: https://api-travelmap.example.com
+    description: Production server placeholder (override via SWAGGER_SERVER_URL)
+tags:
+  - name: Authentication
+    description: Registration, email verification, password & email-code login, token refresh, logout, password reset, and Google OAuth.
+  - name: MFA
+    description: TOTP multi-factor authentication setup, verification, disabling, and backup code regeneration.
+  - name: Users
+    description: Authenticated profile, legal terms consent, session management, email change, password updates, and account deletion.
+  - name: Places
+    description: Public place catalog search, filtering, sorting, and detail lookup.
+  - name: Favorites
+    description: Authenticated user's favorite places list management.
+  - name: AI Trip Assistant
+    description: Bring-your-own-key (Gemini) travel day ordering and route recommendation endpoint.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived JWT access token returned on login, MFA verification, email-code verification, Google exchange, or token refresh.
+    refreshTokenCookie:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+      description: Refresh JWT cookie used by `/auth/refresh` and `/auth/logout`.
+    csrfCookie:
+      type: apiKey
+      in: cookie
+      name: csrfToken
+      description: Double-submit CSRF cookie automatically issued by the backend.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Must match the `csrfToken` cookie value on CSRF-protected state-changing requests.
+    geminiApiKey:
+      type: apiKey
+      in: header
+      name: x-gemini-api-key
+      description: User-supplied Google Gemini API key matching `^[A-Za-z0-9_-]{20,200}$`. Never stored on the server.
+
+  parameters:
+    PlaceIdParam:
+      name: id
+      in: path
+      required: true
+      description: Numeric place identifier.
+      schema:
+        type: integer
+        minimum: 1
+      example: 42
+    UserIdParam:
+      name: id
+      in: path
+      required: true
+      description: Numeric user identifier (must match the authenticated user).
+      schema:
+        type: string
+        pattern: "^\\d+$"
+      example: "7"
+    SessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      description: UUID identifier of a target session to revoke (cannot be the current session).
+      schema:
+        type: string
+        format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+  schemas:
+    StatusMessageResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        message:
+          type: string
+      example:
+        status: success
+        message: Operation completed
+
+    ForgotPasswordMessageResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          const: message
+          description: Note — this endpoint returns the literal `"message"` status instead of `"success"`.
+        message:
+          type: string
+      example:
+        status: message
+        message: Check your email for instructions on resetting your password
+
+    ErrorResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [error]
+        message:
+          type: string
+      example:
+        status: error
+        message: Unauthorized
+
+    FailResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          const: fail
+          description: Note — `POST /users/change-password` returns literal `"fail"` when no rows are updated.
+        message:
+          type: string
+      example:
+        status: fail
+        message: User not found
+
+    ErrorWithDataResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [error]
+        message:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+
+    ValidationDetailItem:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: ["string", "integer", "null"]
+        message:
+          type: string
+
+    MiddlewareValidationError:
+      type: object
+      required: [error, details]
+      description: Error envelope returned by `validateData` middleware and some controllers on Zod validation failure.
+      properties:
+        error:
+          type: string
+          const: Invalid data
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationDetailItem"
+      example:
+        error: Invalid data
+        details:
+          - field: email
+            message: Invalid email format
+
+    ControllerValidationError:
+      type: object
+      required: [status, message, details]
+      description: 'Error envelope returned by controllers that handle `ZodError` with `status: "error"`.'
+      properties:
+        status:
+          type: string
+          const: error
+        message:
+          type: string
+          const: Invalid data
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationDetailItem"
+
+    RateLimitError:
+      type: object
+      required: [status, error, message]
+      properties:
+        status:
+          type: integer
+          const: 429
+        error:
+          type: string
+          const: Too many requests
+        message:
+          type: string
+      example:
+        status: 429
+        error: Too many requests
+        message: Too many requests. Please try again in 15 minutes.
+
+    GlobalRateLimitError:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          const: error
+        message:
+          type: string
+      example:
+        status: error
+        message: Too many requests. Please try again in 15 minutes.
+
+    PasswordString:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 50
+      pattern: "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[~`!@#$%^&*()_+=\\-\\[\\]\\\\|;:'\",.<>/?])"
+      description: 8–50 characters with at least one lowercase letter, one uppercase letter, one digit, and one special character.
+
+    EmailString:
+      type: string
+      format: email
+      minLength: 1
+      maxLength: 100
+      description: Trimmed and lowercased; also checked against disposable-email rules via MailChecker on applicable routes.
+
+    RegisterRequest:
+      type: object
+      required: [email, password, username, acceptTerms]
+      properties:
+        email:
+          $ref: "#/components/schemas/EmailString"
+        password:
+          $ref: "#/components/schemas/PasswordString"
+        username:
+          type: string
+          minLength: 2
+          maxLength: 50
+        acceptTerms:
+          type: boolean
+          const: true
+      example:
+        email: traveler@example.com
+        password: "StrongPassword1!"
+        username: alex_traveler
+        acceptTerms: true
+
+    ResendVerificationRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          $ref: "#/components/schemas/EmailString"
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          $ref: "#/components/schemas/EmailString"
+        password:
+          $ref: "#/components/schemas/PasswordString"
+        acceptTerms:
+          type: boolean
+          description: Set to `true` when prompted to accept updated Terms & Privacy Policy versions.
+      example:
+        email: traveler@example.com
+        password: "StrongPassword1!"
+
+    LoginChallengeResponse:
+      type: object
+      required: [status, message, tempToken]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        requiresMfa:
+          type: boolean
+          const: true
+        requiresEmailCode:
+          type: boolean
+          const: true
+        tempToken:
+          type: string
+          description: Opaque one-time challenge token (valid 5 minutes for MFA or 10 minutes for email code).
+
+    AuthTokensResponse:
+      type: object
+      required: [status, message, accessToken, refreshToken]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        accessToken:
+          type: string
+          description: Signed JWT access token.
+        refreshToken:
+          type: string
+          description: Signed JWT refresh token.
+
+    VerifyEmailCodeRequest:
+      type: object
+      required: [tempToken, code]
+      properties:
+        tempToken:
+          type: string
+          minLength: 1
+          maxLength: 255
+        code:
+          type: string
+          pattern: "^\\d{6}$"
+      example:
+        tempToken: "00000000000000000000000000000000"
+        code: "123456"
+
+    TempTokenRequest:
+      type: object
+      required: [tempToken]
+      properties:
+        tempToken:
+          type: string
+          minLength: 1
+          maxLength: 255
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          $ref: "#/components/schemas/EmailString"
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password, id]
+      properties:
+        token:
+          type: string
+          minLength: 60
+          maxLength: 70
+        password:
+          $ref: "#/components/schemas/PasswordString"
+        id:
+          type: integer
+          minimum: 1
+
+    GoogleExchangeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: One-time exchange code issued by `/auth/google/callback` (valid 60 seconds).
+
+    MfaSetupResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: object
+          required: [qrCode, manualEntryKey]
+          properties:
+            qrCode:
+              type: string
+              description: Base64 PNG data URL for the TOTP authenticator QR code.
+            manualEntryKey:
+              type: string
+              description: Base32 TOTP secret for manual entry.
+
+    MfaEnableRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: "^\\d{6}$"
+      example:
+        token: "123456"
+
+    MfaVerifyRequest:
+      type: object
+      required: [tempToken, token]
+      properties:
+        tempToken:
+          type: string
+          minLength: 1
+        token:
+          type: string
+          minLength: 1
+          maxLength: 9
+          description: 6-digit TOTP code or one-time backup code.
+      example:
+        tempToken: "00000000000000000000000000000000"
+        token: "123456"
+
+    MfaDisableRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          $ref: "#/components/schemas/PasswordString"
+        token:
+          type: string
+          pattern: "^\\d{6}$"
+          description: Optional 6-digit TOTP verification code.
+
+    MfaBackupCodesRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          $ref: "#/components/schemas/PasswordString"
+
+    MfaBackupCodesResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: object
+          required: [backupCodes]
+          properties:
+            backupCodes:
+              type: array
+              minItems: 10
+              maxItems: 10
+              items:
+                type: string
+
+    UserProfileResponse:
+      type: object
+      required:
+        - status
+        - message
+        - id
+        - email
+        - username
+        - mfa_enabled
+        - auth_provider
+        - requires_terms_acceptance
+        - terms_version
+        - privacy_version
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        id:
+          type: integer
+        email:
+          type: string
+          format: email
+          description: Decrypted on the backend exclusively for the authenticated owner.
+        username:
+          type: string
+        mfa_enabled:
+          type: boolean
+        auth_provider:
+          type: string
+          enum: [local, google]
+        requires_terms_acceptance:
+          type: boolean
+        terms_version:
+          type: string
+        privacy_version:
+          type: string
+
+    AcceptTermsRequest:
+      type: object
+      required: [acceptTerms]
+      properties:
+        acceptTerms:
+          type: boolean
+          const: true
+
+    SessionInfo:
+      type: object
+      required: [id, ip, device, browser, os, createdAt, lastUsedAt, expiresAt, isCurrent]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ip:
+          type: ["string", "null"]
+        device:
+          type: object
+          properties:
+            type:
+              type: ["string", "null"]
+            vendor:
+              type: ["string", "null"]
+            model:
+              type: ["string", "null"]
+        browser:
+          type: object
+          properties:
+            name:
+              type: ["string", "null"]
+            version:
+              type: ["string", "null"]
+        os:
+          type: object
+          properties:
+            name:
+              type: ["string", "null"]
+            version:
+              type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        isCurrent:
+          type: boolean
+
+    SessionsListResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+
+    RevokeSessionsResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: object
+          required: [revokedCount]
+          properties:
+            revokedCount:
+              type: integer
+              minimum: 0
+
+    UpdateProfileRequest:
+      type: object
+      required: [email, username]
+      properties:
+        email:
+          $ref: "#/components/schemas/EmailString"
+        username:
+          type: string
+          minLength: 2
+          maxLength: 50
+        currentPassword:
+          $ref: "#/components/schemas/PasswordString"
+          description: Required when changing the email on accounts that have a password.
+
+    ConfirmEmailChangeRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+
+    ConfirmEmailChangeResponse:
+      type: object
+      required: [status, stage, message]
+      properties:
+        status:
+          type: string
+          const: success
+        stage:
+          type: string
+          enum: [new, done]
+        message:
+          type: string
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          $ref: "#/components/schemas/PasswordString"
+        newPassword:
+          $ref: "#/components/schemas/PasswordString"
+          description: Must differ from `currentPassword`.
+
+    SetPasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword:
+          $ref: "#/components/schemas/PasswordString"
+
+    InitiateDeleteAccountRequest:
+      type: object
+      properties:
+        password:
+          $ref: "#/components/schemas/PasswordString"
+          description: Required for accounts with a local password.
+
+    InitiateDeleteAccountResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: object
+          required: [tempToken]
+          properties:
+            requiresMfa:
+              type: boolean
+              const: true
+            requiresEmailCode:
+              type: boolean
+              const: true
+            tempToken:
+              type: string
+
+    ConfirmDeleteAccountRequest:
+      type: object
+      required: [tempToken, code]
+      properties:
+        tempToken:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+
+    ResendDeleteAccountCodeRequest:
+      type: object
+      required: [tempToken]
+      properties:
+        tempToken:
+          type: string
+          minLength: 1
+
+    Facilities:
+      type: object
+      required: [parking, pet_friendly, wheelchair_access, wifi]
+      properties:
+        parking:
+          type: boolean
+        pet_friendly:
+          type: boolean
+        wheelchair_access:
+          type: boolean
+        wifi:
+          type: boolean
+
+    WorkingHours:
+      type: object
+      additionalProperties:
+        type: string
+      properties:
+        mon:
+          type: string
+        tue:
+          type: string
+        wed:
+          type: string
+        thu:
+          type: string
+        fri:
+          type: string
+        sat:
+          type: string
+        sun:
+          type: string
+      example:
+        mon: "09:00-18:00"
+        tue: "09:00-18:00"
+        wed: "09:00-18:00"
+        thu: "09:00-18:00"
+        fri: "09:00-18:00"
+        sat: "10:00-16:00"
+        sun: "closed"
+
+    Place:
+      type: object
+      required:
+        - id
+        - name
+        - location
+        - category
+        - img
+        - x
+        - y
+        - time
+        - address
+        - average_visit_duration
+        - description_short
+        - description_full
+        - facilities
+        - price
+        - rating
+        - working_hours
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        location:
+          type: string
+        category:
+          type: string
+        img:
+          type: string
+        x:
+          type: number
+        y:
+          type: number
+        time:
+          type: number
+        address:
+          type: string
+        average_visit_duration:
+          type: number
+        description_short:
+          type: string
+        description_full:
+          type: string
+        facilities:
+          $ref: "#/components/schemas/Facilities"
+        price:
+          type: number
+        rating:
+          type: number
+        working_hours:
+          $ref: "#/components/schemas/WorkingHours"
+
+    AddFavoriteRequest:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          description: Safe positive integer ID of the place to bookmark.
+      example:
+        id: 42
+
+    AddFavoriteResponse:
+      type: object
+      required: [status, message, id]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        id:
+          type: integer
+
+    TripAnalysisRequest:
+      type: object
+      additionalProperties: false
+      required: [day, places, travelMode]
+      properties:
+        day:
+          type: string
+          format: date
+          description: ISO calendar date (`YYYY-MM-DD`).
+        places:
+          type: array
+          minItems: 1
+          maxItems: 15
+          description: Unique place IDs only.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, latitude, longitude]
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              latitude:
+                type: number
+                minimum: -90
+                maximum: 90
+              longitude:
+                type: number
+                minimum: -180
+                maximum: 180
+        travelMode:
+          type: string
+          enum: [driving, cycling, walking]
+        routeMetrics:
+          type: object
+          additionalProperties: false
+          required: [distanceMeters, durationSeconds]
+          properties:
+            distanceMeters:
+              type: number
+              minimum: 0
+              maximum: 100000000
+            durationSeconds:
+              type: number
+              minimum: 0
+              maximum: 10000000
+        preferences:
+          type: object
+          additionalProperties: false
+          properties:
+            pace:
+              type: string
+              enum: [relaxed, balanced, intensive]
+            instructions:
+              type: string
+              maxLength: 300
+      example:
+        day: "2026-06-15"
+        places:
+          - id: 1
+            name: Old Town Market Square
+            latitude: 52.2497
+            longitude: 21.0122
+          - id: 2
+            name: Royal Castle
+            latitude: 52.2479
+            longitude: 21.0144
+        travelMode: walking
+        routeMetrics:
+          distanceMeters: 420
+          durationSeconds: 320
+        preferences:
+          pace: balanced
+
+    TripAnalysisResponse:
+      type: object
+      required: [status, message, data]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data:
+          type: object
+          required: [analysis, generatedAt]
+          properties:
+            analysis:
+              type: object
+              additionalProperties: false
+              required: [summary, suggestedPlaceIds, recommendations, warnings]
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+                  maxLength: 600
+                suggestedPlaceIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 15
+                  items:
+                    type: integer
+                    minimum: 1
+                recommendations:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [type, message]
+                    properties:
+                      type:
+                        type: string
+                        enum: [order, pace, planning]
+                      message:
+                        type: string
+                        minLength: 1
+                        maxLength: 400
+                warnings:
+                  type: array
+                  maxItems: 3
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 400
+            generatedAt:
+              type: string
+              format: date-time
+
+  responses:
+    Unauthorized:
+      description: Missing, invalid, or expired authentication credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ForbiddenCsrf:
+      description: CSRF cookie/header validation failed (`CSRF_TOKEN_INVALID`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: error
+            message: CSRF_TOKEN_INVALID
+    ValidationErrorMiddleware:
+      description: Invalid request body rejected by Zod validation middleware.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MiddlewareValidationError"
+    RateLimited:
+      description: Route rate limit exceeded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RateLimitError"
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+paths:
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [Authentication]
+      summary: Register a new user account
+      description: "Creates an unverified local user account, encrypts the email at rest, stores legal acceptance versions, and sends a 24-hour email verification link. Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered; verification email sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid payload, disposable/invalid email, or registration failure.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Email or username already in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/verify-email:
+    get:
+      operationId: verifyEmail
+      tags: [Authentication]
+      summary: Verify a user's email address
+      description: "Confirms account ownership using the emailed verification token. Rate limit: 5 requests / 1 hour."
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: 64-character hex verification token sent by email.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Email verified (or already verified).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Missing, invalid, or expired token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/resend-verification:
+    post:
+      operationId: resendVerificationEmail
+      tags: [Authentication]
+      summary: Resend email verification link
+      description: "Always responds with HTTP 200 for unknown or already-verified addresses to avoid account enumeration. Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendVerificationRequest"
+      responses:
+        "200":
+          description: Generic success message returned regardless of account existence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid payload or disposable email.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [Authentication]
+      summary: Start password login (triggers MFA or email code challenge)
+      description: |
+        Validates email and password. On success, never returns JWT tokens directly; instead it issues a challenge:
+        - If TOTP MFA is enabled: returns `requiresMfa: true` and `tempToken` (valid 5 min) for `POST /auth/mfa/verify`.
+        - Otherwise: sends a 6-digit login code by email and returns `requiresEmailCode: true` and `tempToken` (valid 10 min) for `POST /auth/login/email-code/verify`.
+
+        Rate limits: 5 requests / 15 min per IP+email and 10 failed requests / 15 min per email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Second-factor challenge created (TOTP or emailed code).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginChallengeResponse"
+        "400":
+          description: Invalid payload or disposable email.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: 'Invalid credentials, Google-only account, or outdated Terms requiring `acceptTerms: true` (`data.requiresTermsAcceptance`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "403":
+          description: 'Email not yet verified (`data.requiresVerification: true`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login/email-code/verify:
+    post:
+      operationId: verifyLoginEmailCode
+      tags: [Authentication]
+      summary: Complete login with emailed 6-digit code
+      description: "Verifies the emailed one-time code (max 5 attempts) and issues access/refresh tokens plus the `csrfToken` cookie. Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailCodeRequest"
+      responses:
+        "200":
+          description: Login completed.
+          headers:
+            Set-Cookie:
+              description: Sets `csrfToken` cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          $ref: "#/components/responses/ValidationErrorMiddleware"
+        "401":
+          description: Invalid/expired code or too many attempts (`data.requiresRelogin` or `data.attemptsLeft`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login/email-code/resend:
+    post:
+      operationId: resendLoginEmailCode
+      tags: [Authentication]
+      summary: Resend login email verification code
+      description: "Sends a new 6-digit login code for an active login challenge (60-second cooldown). Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TempTokenRequest"
+      responses:
+        "200":
+          description: New verification code sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationErrorMiddleware"
+        "401":
+          description: 'Login challenge session expired (`data.requiresRelogin: true`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "429":
+          description: Per-session 60-second cooldown (`data.retryAfter`) or route rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorWithDataResponse"
+                  - $ref: "#/components/schemas/RateLimitError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      tags: [Authentication]
+      summary: Request a password reset email
+      description: 'Sends a 1-hour password reset link (or Google Sign-In guidance for passwordless accounts). Note — returns literal `status: "message"`. Rate limit: 5 requests / 1 hour.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+      responses:
+        "200":
+          description: Generic reset instruction response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForgotPasswordMessageResponse"
+        "400":
+          description: Invalid payload, disposable email, or update failure.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/reset-password:
+    post:
+      operationId: resetPassword
+      tags: [Authentication]
+      summary: Reset password using emailed token
+      description: "Resets the password, revokes all active sessions, deletes pending MFA/email-code login challenges, and sends confirmation email. Rate limit: 10 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "200":
+          description: Password reset completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationErrorMiddleware"
+        "401":
+          description: Invalid or expired password reset token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/refresh:
+    post:
+      operationId: refreshTokens
+      tags: [Authentication]
+      summary: Rotate refresh token and issue new access token
+      description: "Reads the `refreshToken` cookie, rotates the session in MySQL, re-issues `csrfToken` cookie (`SameSite=Strict`), and returns HTTP `201`. Rate limit: 30 requests / 1 hour per user or IP."
+      security:
+        - refreshTokenCookie: []
+          csrfCookie: []
+          csrfHeader: []
+      responses:
+        "201":
+          description: Tokens rotated successfully (note — returns HTTP `201`).
+          headers:
+            Set-Cookie:
+              description: Sets rotated `csrfToken` cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          description: Invalid token payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControllerValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/logout:
+    post:
+      operationId: logoutUser
+      tags: [Authentication]
+      summary: Revoke current session and clear auth cookies
+      description: "Revokes the session identified by the `refreshToken` cookie, clears `refreshToken` and `csrfToken` cookies, and returns HTTP `201`. Rate limit: 5 requests / 1 hour per user or IP."
+      security:
+        - bearerAuth: []
+          refreshTokenCookie: []
+          csrfCookie: []
+          csrfHeader: []
+      responses:
+        "201":
+          description: Session revoked and cookies cleared (note — returns HTTP `201`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid token payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControllerValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/google:
+    get:
+      operationId: googleAuthStart
+      tags: [Authentication]
+      summary: Start Google OAuth 2.0 sign-in flow
+      description: Sets short-lived httpOnly `google_oauth_state` (and optional `google_oauth_consent`) cookies and redirects (`302`) to Google's authorization page.
+      parameters:
+        - name: acceptTerms
+          in: query
+          required: false
+          description: Pass `"true"` to record consent for the current Terms & Privacy Policy versions.
+          schema:
+            type: string
+            enum: ["true"]
+      responses:
+        "302":
+          description: Redirects the browser to Google OAuth consent screen.
+
+  /auth/google/callback:
+    get:
+      operationId: googleAuthCallback
+      tags: [Authentication]
+      summary: Google OAuth 2.0 callback handler
+      description: Validates `state` against `google_oauth_state`, verifies email, creates/links the user, generates a 60-second exchange code, and redirects (`302`) to the frontend (`/callback?code=...` or `/signIn?error=...`).
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirects back to the frontend with either an exchange code or an error query parameter.
+
+  /auth/google/exchange:
+    post:
+      operationId: googleAuthExchange
+      tags: [Authentication]
+      summary: Exchange Google OAuth code for tokens or MFA challenge
+      description: "Consumes a single-use 60-second OAuth exchange code. Returns tokens (plus `csrfToken` cookie) or a TOTP MFA challenge if MFA is enabled on the account. Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleExchangeRequest"
+      responses:
+        "200":
+          description: Either issued session tokens or an MFA challenge.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthTokensResponse"
+                  - $ref: "#/components/schemas/LoginChallengeResponse"
+        "400":
+          description: Missing, invalid, or expired exchange code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/mfa/setup:
+    post:
+      operationId: setupMfa
+      tags: [MFA]
+      summary: Generate TOTP secret and QR code
+      description: "Generates and stores an encrypted TOTP secret for the authenticated user without yet enabling MFA. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      responses:
+        "200":
+          description: QR code data URL and manual setup key returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaSetupResponse"
+        "400":
+          description: MFA already enabled or setup update failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/mfa/enable:
+    post:
+      operationId: enableMfa
+      tags: [MFA]
+      summary: Confirm and enable TOTP MFA
+      description: "Verifies a 6-digit TOTP code against the secret created by `/auth/mfa/setup` and enables MFA on the account. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaEnableRequest"
+      responses:
+        "200":
+          description: MFA enabled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Setup not initiated, MFA already enabled, or invalid request payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized or invalid verification code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/mfa/verify:
+    post:
+      operationId: verifyMfa
+      tags: [MFA]
+      summary: Complete login with TOTP or backup code
+      description: "Verifies the MFA login challenge (6-digit TOTP or single-use backup code, max 5 attempts) and issues session tokens plus `csrfToken` cookie. Rate limit: 5 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaVerifyRequest"
+      responses:
+        "200":
+          description: MFA verified; session tokens issued.
+          headers:
+            Set-Cookie:
+              description: Sets `csrfToken` cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          description: Invalid payload or failed to consume challenge/backup code.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid/expired MFA session or invalid verification code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many failed attempts on this challenge or route rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/RateLimitError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/mfa/disable:
+    post:
+      operationId: disableMfa
+      tags: [MFA]
+      summary: Disable TOTP MFA
+      description: "Requires current password (and optionally verifies a 6-digit TOTP token if provided). Deletes stored secret and backup codes. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaDisableRequest"
+      responses:
+        "200":
+          description: MFA disabled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: MFA not enabled, missing secret, or invalid payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized, invalid password, or invalid TOTP code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/mfa/regenerate-backup-codes:
+    post:
+      operationId: regenerateMfaBackupCodes
+      tags: [MFA]
+      summary: Regenerate 10 single-use MFA backup codes
+      description: "Replaces all existing backup codes inside a database transaction after password verification. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaBackupCodesRequest"
+      responses:
+        "200":
+          description: Ten new backup codes generated and returned once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaBackupCodesResponse"
+        "400":
+          description: MFA not enabled or invalid payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized or invalid password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me:
+    get:
+      operationId: getCurrentUser
+      tags: [Users]
+      summary: Get authenticated user's profile
+      description: Decrypts and returns the current user's email along with account metadata and legal version status. Note — returns HTTP `409` if the user record is missing.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authenticated user profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: User record not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me/accept-terms:
+    post:
+      operationId: acceptTerms
+      tags: [Users]
+      summary: Accept current Terms & Privacy Policy versions
+      description: "Records acceptance timestamps and active `TERMS_VERSION` / `PRIVACY_VERSION`. Rate limit: 10 requests / 15 min."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptTermsRequest"
+      responses:
+        "200":
+          description: Terms accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationErrorMiddleware"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me/sessions:
+    get:
+      operationId: listUserSessions
+      tags: [Users]
+      summary: List active sessions for the current user
+      description: 'Returns active refresh sessions ordered with the current session first (`Cache-Control: no-store`).'
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions list.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionsListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: revokeAllOtherSessions
+      tags: [Users]
+      summary: Revoke all other active sessions
+      description: "Ends every active session except the caller's current session. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      responses:
+        "200":
+          description: Other sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeSessionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me/sessions/{sessionId}:
+    delete:
+      operationId: revokeUserSession
+      tags: [Users]
+      summary: Revoke a specific active session
+      description: "Revokes a single non-current active session by UUID. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SessionIdParam"
+      responses:
+        "200":
+          description: Session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeSessionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: Invalid UUID, session not found, or already revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Attempted to revoke the current session (use `/auth/logout` instead).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/update-profile:
+    post:
+      operationId: updateProfile
+      tags: [Users]
+      summary: Update username and/or initiate two-step email change
+      description: |
+        Updates `username` immediately when changed. If `email` differs from the current address, verifies `currentPassword` (for password accounts), encrypts the pending email, and sends an approval link to the current address first. Rate limit: 5 requests / 1 hour.
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Profile updated or email-change confirmation started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid payload or disposable email.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized or missing/incorrect `currentPassword`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Email or username already in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/confirm-email-change:
+    post:
+      operationId: confirmEmailChange
+      tags: [Users]
+      summary: Confirm stage 1 (current email) or stage 2 (new email) of an email change
+      description: "Advances the two-step email-change flow from `current` → `new` or finalizes `new` → `done` (revoking all sessions and notifying both addresses). Rate limit: 10 requests / 1 hour."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmEmailChangeRequest"
+      responses:
+        "200":
+          description: 'Stage advanced (`stage: "new"`) or email change finalized (`stage: "done"`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmEmailChangeResponse"
+        "400":
+          description: Invalid or expired confirmation link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: New email address is already in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/change-password:
+    post:
+      operationId: changePassword
+      tags: [Users]
+      summary: Change password for an account with an existing password
+      description: 'Requires matching `currentPassword` and a different `newPassword`. Note — returns HTTP `404` with literal `status: "fail"` if no rows were updated. Rate limit: 5 requests / 1 hour.'
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationErrorMiddleware"
+        "401":
+          description: Unauthorized, missing local password, or invalid `currentPassword`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: 'User not found (`status: "fail"`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/set-password:
+    post:
+      operationId: setPassword
+      tags: [Users]
+      summary: Set initial password for a Google OAuth account
+      description: "Sets a local password and switches `auth_provider` to `'local'` for accounts that do not yet have a password. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordRequest"
+      responses:
+        "200":
+          description: Password set successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Password already set or invalid payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/{id}/delete/initiate:
+    post:
+      operationId: initiateAccountDeletion
+      tags: [Users]
+      summary: Start two-step account deletion
+      description: "Verifies ownership (`id` must match authenticated user) and password (for local-password accounts), then creates a 10-minute deletion challenge (TOTP if MFA enabled, otherwise emailed 6-digit code). Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitiateDeleteAccountRequest"
+      responses:
+        "200":
+          description: Account deletion challenge created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InitiateDeleteAccountResponse"
+        "400":
+          description: Invalid ID or payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized or incorrect password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: CSRF invalid or attempting to delete another user's account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/{id}/delete/confirm:
+    post:
+      operationId: confirmAccountDeletion
+      tags: [Users]
+      summary: Confirm and execute permanent account deletion
+      description: "Validates the deletion challenge code (email code, TOTP, or backup code, max 5 attempts) and permanently deletes the user and their favorites in a transaction. Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmDeleteAccountRequest"
+      responses:
+        "200":
+          description: Account permanently deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid ID or payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized, expired/invalid code (`data.requiresRestart` or `data.attemptsLeft`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "403":
+          description: CSRF invalid or attempting to delete another user's account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Account not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/{id}/delete/resend-code:
+    post:
+      operationId: resendAccountDeletionCode
+      tags: [Users]
+      summary: Resend account deletion email code
+      description: "Sends a new 6-digit confirmation code for an active email-method deletion challenge (60-second cooldown). Rate limit: 5 requests / 1 hour."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendDeleteAccountCodeRequest"
+      responses:
+        "200":
+          description: New deletion confirmation code sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Invalid ID or payload.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: 'Unauthorized or challenge expired (`data.requiresRestart: true`).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorWithDataResponse"
+        "403":
+          description: CSRF invalid or attempting to act on another user's account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Per-session cooldown (`data.retryAfter`) or route rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorWithDataResponse"
+                  - $ref: "#/components/schemas/RateLimitError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /places:
+    get:
+      operationId: listPlaces
+      tags: [Places]
+      summary: Search and filter places
+      description: Public catalog endpoint supporting text search, category, location, price range, facility flags, sorting, and limit (default 100, max 500).
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: category
+          in: query
+          description: Use `"all"` or omit for all categories.
+          schema:
+            type: string
+            maxLength: 100
+        - name: location
+          in: query
+          description: Use `"all"` or omit for all locations.
+          schema:
+            type: string
+            maxLength: 100
+        - name: minPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+            maximum: 9999
+        - name: maxPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+            maximum: 9999
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [price_asc, price_desc, rating_desc, name_asc, name_desc]
+        - name: parking
+          in: query
+          schema:
+            type: boolean
+        - name: pet_friendly
+          in: query
+          schema:
+            type: boolean
+        - name: wheelchair_access
+          in: query
+          schema:
+            type: boolean
+        - name: wifi
+          in: query
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Array of matching places with facilities and working hours.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Place"
+        "400":
+          description: Invalid query parameters or `maxPrice < minPrice`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ControllerValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Global rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalRateLimitError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /places/{id}:
+    get:
+      operationId: getPlaceById
+      tags: [Places]
+      summary: Get a place by ID
+      description: Returns full details for a single place. Note — returns an empty object `{}` with HTTP `200` if no matching place exists.
+      parameters:
+        - $ref: "#/components/parameters/PlaceIdParam"
+      responses:
+        "200":
+          description: Place details object, or `{}` if not found.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Place"
+                  - type: object
+                    maxProperties: 0
+        "400":
+          description: Invalid request parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControllerValidationError"
+        "429":
+          description: Global rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalRateLimitError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /favorites:
+    get:
+      operationId: listFavorites
+      tags: [Favorites]
+      summary: List authenticated user's favorite places
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Array of bookmarked places.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Place"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: addFavorite
+      tags: [Favorites]
+      summary: Add a place to favorites
+      description: "Rate limit: 100 requests / 15 min per user or IP."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddFavoriteRequest"
+      responses:
+        "201":
+          description: Place added to favorites.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddFavoriteResponse"
+        "400":
+          description: Invalid place ID or insert failed.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "409":
+          description: Place is already in favorites.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /favorites/{id}:
+    delete:
+      operationId: removeFavorite
+      tags: [Favorites]
+      summary: Remove a place from favorites
+      description: "Deletes the place bookmark for the authenticated user. Rate limit: 100 requests / 15 min per user or IP."
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/PlaceIdParam"
+      responses:
+        "200":
+          description: Removed from favorites.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusMessageResponse"
+        "400":
+          description: Place ID missing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "404":
+          description: Place not found in favorites.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /ai/trip-analyze:
+    post:
+      operationId: analyzeTripDay
+      tags: [AI Trip Assistant]
+      summary: Analyze a travel day stop order with Gemini (BYOK)
+      description: |
+        Accepts a strict JSON payload describing one day's stops and calls the Google Gemini API using the caller's own `x-gemini-api-key` header. Responses set `Cache-Control: no-store` and preserve the exact input place IDs. Rate limit: 100 requests / 15 min per user or IP.
+      security:
+        - bearerAuth: []
+          csrfCookie: []
+          csrfHeader: []
+          geminiApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripAnalysisRequest"
+      responses:
+        "200":
+          description: Structured AI trip day analysis.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripAnalysisResponse"
+        "400":
+          description: Missing/invalid `x-gemini-api-key`, invalid strict payload, or Gemini rejected the key.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MiddlewareValidationError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCsrf"
+        "429":
+          description: 'Gemini key quota exhausted (`Retry-After: 60`) or route rate limit exceeded.'
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying (60 on Gemini quota exhaustion).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/RateLimitError"
+        "502":
+          description: AI returned malformed/incomplete output or upstream request failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: AI analysis timed out (20-second limit).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"

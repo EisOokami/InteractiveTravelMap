@@ -16,6 +16,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY assets ./assets
+COPY docs ./docs
 COPY --from=builder /app/dist ./dist
 
 RUN mkdir -p /var/logs/app && chown -R node:node /var/logs/app

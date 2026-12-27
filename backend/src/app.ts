@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import express from "express";
 import type { Request, Response } from "express";
 import cors from "cors";
@@ -22,8 +24,12 @@ import { securityAudit } from "./middleware/securityAudit.middleware.js";
 import { bffClientIp } from "./middleware/clientIp.middleware.js";
 import { userOrIpKey } from "./utils/rateLimitKeys.js";
 import { startRetentionJob } from "./utils/retention.js";
+import { validateEmailEncryptionConfig } from "./config/emailEncryption.js";
+import { registerSwaggerDocs } from "./docs/swagger.js";
 
 dotenv.config({ quiet: true });
+
+validateEmailEncryptionConfig();
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -92,14 +98,25 @@ app.use("/users", usersRoutes);
 app.use("/ai", aiRoutes);
 app.use("/auth/mfa", mfaRoutes);
 
+registerSwaggerDocs(app);
+
 app.use((req: Request, res: Response) => {
     res.status(404).json({ status: "error", message: "Not found" });
 });
 
 app.use(errorMiddleware);
 
-app.listen(port, () => {
-    logger.info({ event: "app.started", port }, "Server listening");
+export { app };
 
-    startRetentionJob();
-});
+const isDirectEntry =
+    process.env.VITEST !== "true" &&
+    process.argv[1] !== undefined &&
+    import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectEntry) {
+    app.listen(port, () => {
+        logger.info({ event: "app.started", port }, "Server listening");
+
+        startRetentionJob();
+    });
+}
