@@ -183,8 +183,8 @@ const refreshLimiter = rateLimit({
             if (payload.sub) {
                 return `user:${payload.sub}`;
             }
-        } catch (error) {
-            throw error;
+        } catch {
+            return ipKeyGenerator(req.ip ?? "");
         }
 
         return ipKeyGenerator(req.ip ?? "");

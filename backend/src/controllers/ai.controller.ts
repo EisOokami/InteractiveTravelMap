@@ -70,9 +70,31 @@ export async function analyzeTripDay(
             return;
         }
 
-        const result = tripAnalysisResponseSchema.parse(
-            JSON.parse(response.text),
-        );
+        let parsedBody: unknown;
+
+        try {
+            parsedBody = JSON.parse(response.text);
+        } catch {
+            res.status(502).json({
+                status: "error",
+                message: "AI returned an invalid suggestion. Please try again.",
+            });
+
+            return;
+        }
+
+        const parsedResult = tripAnalysisResponseSchema.safeParse(parsedBody);
+
+        if (!parsedResult.success) {
+            res.status(502).json({
+                status: "error",
+                message: "AI returned an invalid suggestion. Please try again.",
+            });
+
+            return;
+        }
+
+        const result = parsedResult.data;
 
         const ids = new Set(result.suggestedPlaceIds);
         const originalIds = request.places.map((place) => place.id);

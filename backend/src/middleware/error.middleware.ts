@@ -23,8 +23,6 @@ export function errorMiddleware(
         (error instanceof Error && error.name === "ZodError");
 
     if (!clientError) {
-        console.log(error);
-
         req.log.error(
             { err: error, event: "request.failed", route: requestRoute(req) },
             "Unhandled request failure",

@@ -1,6 +1,7 @@
 import { pool } from "../db/pool.js";
 import { Request, Response } from "express";
 import { IPlace } from "../types/interfaces.js";
+import { ZodError } from "zod";
 import { getPlacesSchema } from "../validation/validation.js";
 
 const fromJson = <T>(value: T | string): T =>
@@ -64,19 +65,23 @@ export const getPlaces = async (req: Request, res: Response) => {
         }
 
         if (parking !== undefined) {
-            whereClauses.push("f.parking = 1");
+            whereClauses.push("f.parking = ?");
+            params.push(parking ? 1 : 0);
         }
 
         if (pet_friendly !== undefined) {
-            whereClauses.push("f.pet_friendly = 1");
+            whereClauses.push("f.pet_friendly = ?");
+            params.push(pet_friendly ? 1 : 0);
         }
 
         if (wheelchair_access !== undefined) {
-            whereClauses.push("f.wheelchair_access = 1");
+            whereClauses.push("f.wheelchair_access = ?");
+            params.push(wheelchair_access ? 1 : 0);
         }
 
         if (wifi !== undefined) {
-            whereClauses.push("f.wifi = 1");
+            whereClauses.push("f.wifi = ?");
+            params.push(wifi ? 1 : 0);
         }
 
         const sortMap: Record<string, string> = {
@@ -140,6 +145,19 @@ export const getPlaces = async (req: Request, res: Response) => {
 
         res.status(200).json(rows);
     } catch (error) {
+        if (error instanceof ZodError) {
+            res.status(400).json({
+                status: "error",
+                message: "Invalid data",
+                details: error.issues.map((issue) => ({
+                    field: issue.path[0],
+                    message: issue.message,
+                })),
+            });
+
+            return;
+        }
+
         req.log.error(
             {
                 err: error,
@@ -198,6 +216,19 @@ export const getPlaceById = async (req: Request, res: Response) => {
 
         res.status(200).json(rows[0] || {});
     } catch (error) {
+        if (error instanceof ZodError) {
+            res.status(400).json({
+                status: "error",
+                message: "Invalid data",
+                details: error.issues.map((issue) => ({
+                    field: issue.path[0],
+                    message: issue.message,
+                })),
+            });
+
+            return;
+        }
+
         req.log.error(
             {
                 err: error,
