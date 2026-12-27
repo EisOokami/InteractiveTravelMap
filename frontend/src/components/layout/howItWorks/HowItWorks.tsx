@@ -13,88 +13,103 @@ const features = [
         title: "Explore on Map",
         description:
             "View all places on an interactive map, see photos, ratings, and detailed information.",
-        component: (placesData: IPlace[]) => (
-            <div className="relative grid content-center justify-items-center h-40 bg-[url(/map1.webp)] bg-center">
-                <input
-                    type="checkbox"
-                    id="popup-toggle"
-                    className="peer hidden w-min"
-                />
-                <div className="absolute bottom-32 w-80 opacity-0 scale-95 pointer-events-none transition-all duration-300 peer-checked:opacity-100 peer-checked:scale-100 peer-checked:pointer-events-auto z-10">
-                    <div className="relative">
-                        <div className="w-full bg-white dark:bg-dark-mode-black dark:border rounded-xl shadow-xl overflow-hidden transition-colors">
-                            <div className="relative w-full h-36 md:h-52">
-                                <Image
-                                    src={placesData[0].img}
-                                    alt={placesData[0].name}
-                                    className="w-full h-full object-cover"
-                                    width={320}
-                                    height={210}
-                                />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-                                <div className="absolute bottom-4 left-4 right-4">
-                                    <div className="flex items-center gap-2">
-                                        <div className="flex items-center gap-1 px-3 py-1 text-xs md:text-sm font-semibold text-white bg-yellow-500 rounded-full">
-                                            <Star
-                                                className="w-3 md:w-4 h-3 md:h-4"
-                                                fill="#fff"
+        component: (placesData: IPlace[]) => {
+            const firstPlace = placesData[0];
+
+            return (
+                <div className="relative grid content-center justify-items-center h-40 bg-[url(/map1.webp)] bg-center">
+                    {firstPlace && (
+                        <>
+                            <input
+                                type="checkbox"
+                                id="popup-toggle"
+                                className="peer hidden w-min"
+                            />
+                            <div className="absolute bottom-32 w-80 opacity-0 scale-95 pointer-events-none transition-all duration-300 peer-checked:opacity-100 peer-checked:scale-100 peer-checked:pointer-events-auto z-10">
+                                <div className="relative">
+                                    <div className="w-full bg-white dark:bg-dark-mode-black dark:border rounded-xl shadow-xl overflow-hidden transition-colors">
+                                        <div className="relative w-full h-36 md:h-52">
+                                            <Image
+                                                src={firstPlace.img}
+                                                alt={firstPlace.name}
+                                                className="w-full h-full object-cover"
+                                                width={320}
+                                                height={210}
                                             />
-                                            {placesData[0].rating}
+                                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+                                            <div className="absolute bottom-4 left-4 right-4">
+                                                <div className="flex items-center gap-2">
+                                                    <div className="flex items-center gap-1 px-3 py-1 text-xs md:text-sm font-semibold text-white bg-yellow-500 rounded-full">
+                                                        <Star
+                                                            className="w-3 md:w-4 h-3 md:h-4"
+                                                            fill="#fff"
+                                                        />
+                                                        {firstPlace.rating}
+                                                    </div>
+                                                    <span className="px-3 py-1 text-xs md:text-sm text-white font-semibold bg-bright-blue rounded-full">
+                                                        {firstPlace.category}
+                                                    </span>
+                                                </div>
+                                            </div>
                                         </div>
-                                        <span className="px-3 py-1 text-xs md:text-sm text-white font-semibold bg-bright-blue rounded-full">
-                                            {placesData[0].category}
-                                        </span>
+                                        <div className="px-4 md:px-6 py-4 md:py-5">
+                                            <h3 className="mb-2 text-xl md:text-2xl font-bold text-black dark:text-white transition-colors line-clamp-1 sm:line-clamp-2 md:line-clamp-none">
+                                                {firstPlace.name}
+                                            </h3>
+                                            <div className="flex items-center gap-2 mb-2 md:mb-4 text-gray-600 dark:text-gray-300">
+                                                <MapPin className="min-w-4 md:min-w-5 min-h-4 md:min-h-5 text-bright-blue" />
+                                                <span className="text-sm line-clamp-1 sm:line-clamp-2 md:line-clamp-none">
+                                                    {firstPlace.address}
+                                                </span>
+                                            </div>
+                                            <p className="mb-3 md:mb-5 text-sm text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2 md:line-clamp-3">
+                                                {firstPlace.description_short}
+                                            </p>
+                                            <Button
+                                                className="w-full px-4 py-2 md:py-3 text-white font-semibold bg-bright-blue hover:bg-blue-600 rounded-lg transition-colors shadow-lg"
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={`/map?placeId=${firstPlace.id}&x=${firstPlace.x}&y=${firstPlace.y}`}
+                                                >
+                                                    More Details
+                                                </Link>
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <div className="absolute left-1/2 w-10 h-5 -mt-[3px] ml-2.5 overflow-hidden -translate-x-1/2 z-10">
+                                        <div className="w-4 h-4 -mt-2 p-px bg-white dark:bg-dark-mode-black shadow-xl rotate-45 z-10"></div>
                                     </div>
                                 </div>
                             </div>
-                            <div className="px-4 md:px-6 py-4 md:py-5">
-                                <h3 className="mb-2 text-xl md:text-2xl font-bold text-black dark:text-white transition-colors line-clamp-1 sm:line-clamp-2 md:line-clamp-none">
-                                    {placesData[0].name}
-                                </h3>
-                                <div className="flex items-center gap-2 mb-2 md:mb-4 text-gray-600 dark:text-gray-300">
-                                    <MapPin className="min-w-4 md:min-w-5 min-h-4 md:min-h-5 text-bright-blue" />
-                                    <span className="text-sm line-clamp-1 sm:line-clamp-2 md:line-clamp-none">
-                                        {placesData[0].address}
-                                    </span>
-                                </div>
-                                <p className="mb-3 md:mb-5 text-sm text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2 md:line-clamp-3">
-                                    {placesData[0].description_short}
-                                </p>
-                                <Button
-                                    className="w-full px-4 py-2 md:py-3 text-white font-semibold bg-bright-blue hover:bg-blue-600 rounded-lg transition-colors shadow-lg"
-                                    asChild
-                                >
-                                    <Link
-                                        href={`/map?placeId=${placesData[0].id}&x=${placesData[0].x}&y=${placesData[0].y}`}
-                                    >
-                                        More Details
-                                    </Link>
-                                </Button>
+                        </>
+                    )}
+                    <label
+                        htmlFor={firstPlace ? "popup-toggle" : undefined}
+                        className="flex justify-center items-center w-fit h-fit [&_.marker]:peer-checked:ring-4 [&_.marker]:peer-checked:ring-blue-300 [&_.marker]:peer-checked:ring-opacity-70 [&_.marker]:peer-checked:scale-110 [&_.marker]:peer-checked:animate-bounce"
+                    >
+                        <div className="marker flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg hover:ring-4 hover:ring-blue-300 hover:ring-opacity-50 hover:scale-110 cursor-pointer transition-all duration-400">
+                            <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
+                                {firstPlace ? (
+                                    <Image
+                                        src={firstPlace.img}
+                                        alt={firstPlace.name}
+                                        className="w-10 h-10 object-cover pointer-events-none select-none"
+                                        width={50}
+                                        height={50}
+                                    />
+                                ) : (
+                                    <MapPin
+                                        className="w-5 h-5 text-white"
+                                        aria-hidden="true"
+                                    />
+                                )}
                             </div>
                         </div>
-                        <div className="absolute left-1/2 w-10 h-5 -mt-[3px] ml-2.5 overflow-hidden -translate-x-1/2 z-10">
-                            <div className="w-4 h-4 -mt-2 p-px bg-white dark:bg-dark-mode-black shadow-xl rotate-45 z-10"></div>
-                        </div>
-                    </div>
+                    </label>
                 </div>
-                <label
-                    htmlFor="popup-toggle"
-                    className="flex justify-center items-center w-fit h-fit [&_.marker]:peer-checked:ring-4 [&_.marker]:peer-checked:ring-blue-300 [&_.marker]:peer-checked:ring-opacity-70 [&_.marker]:peer-checked:scale-110 [&_.marker]:peer-checked:animate-bounce"
-                >
-                    <div className="marker flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg hover:ring-4 hover:ring-blue-300 hover:ring-opacity-50 hover:scale-110 cursor-pointer transition-all duration-400">
-                        <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
-                            <Image
-                                src={placesData[0].img}
-                                alt={placesData[0].name}
-                                className="w-10 h-10 object-cover pointer-events-none select-none"
-                                width={50}
-                                height={50}
-                            />
-                        </div>
-                    </div>
-                </label>
-            </div>
-        ),
+            );
+        },
     },
     {
         id: 2,
@@ -165,32 +180,51 @@ const features = [
         title: "Start Your Journey",
         description:
             "Get directions, plan your route, and embark on your perfect adventure.",
-        component: (placesData: IPlace[]) => (
-            <div className="relative w-full h-44 lg:h-48 xl:h-full bg-[url(/line.svg)] bg-center bg-no-repeat bg-cover pointer-events-none select-none">
-                <div className="absolute top-7 flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg">
-                    <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
-                        <Image
-                            src={placesData[0].img}
-                            alt={placesData[0].name}
-                            className="w-10 h-10 object-cover"
-                            width={50}
-                            height={50}
-                        />
+        component: (placesData: IPlace[]) => {
+            const firstPlace = placesData[0];
+            const secondPlace = placesData[1];
+
+            return (
+                <div className="relative w-full h-44 lg:h-48 xl:h-full bg-[url(/line.svg)] bg-center bg-no-repeat bg-cover pointer-events-none select-none">
+                    <div className="absolute top-7 flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg">
+                        <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
+                            {firstPlace ? (
+                                <Image
+                                    src={firstPlace.img}
+                                    alt={firstPlace.name}
+                                    className="w-10 h-10 object-cover"
+                                    width={50}
+                                    height={50}
+                                />
+                            ) : (
+                                <MapPin
+                                    className="w-5 h-5 text-white"
+                                    aria-hidden="true"
+                                />
+                            )}
+                        </div>
+                    </div>
+                    <div className="absolute right-0 bottom-7 flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg">
+                        <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
+                            {secondPlace ? (
+                                <Image
+                                    src={secondPlace.img}
+                                    alt={secondPlace.name}
+                                    className="w-10 h-10 object-cover"
+                                    width={50}
+                                    height={50}
+                                />
+                            ) : (
+                                <MapPin
+                                    className="w-5 h-5 text-white"
+                                    aria-hidden="true"
+                                />
+                            )}
+                        </div>
                     </div>
                 </div>
-                <div className="absolute right-0 bottom-7 flex items-center justify-center w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full shadow-lg">
-                    <div className="flex justify-center items-center w-9 h-9 overflow-hidden rounded-full">
-                        <Image
-                            src={placesData[1].img}
-                            alt={placesData[1].name}
-                            className="w-10 h-10 object-cover"
-                            width={50}
-                            height={50}
-                        />
-                    </div>
-                </div>
-            </div>
-        ),
+            );
+        },
     },
 ];
 
