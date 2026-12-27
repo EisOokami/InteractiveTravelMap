@@ -10,7 +10,11 @@ declare module "express-serve-static-core" {
 export interface IUser extends RowDataPacket {
     id: number;
     username: string;
-    email: string;
+    email_ciphertext: Buffer;
+    email_nonce: Buffer;
+    email_auth_tag: Buffer;
+    email_key_version: number;
+    email_lookup_hash: string;
     password: string | null;
     google_id: string | null;
     auth_provider: "local" | "google";
@@ -26,7 +30,11 @@ export interface IUser extends RowDataPacket {
     terms_version: string;
     privacy_accepted_at: string;
     privacy_version: string;
-    pending_email: string | null;
+    pending_email_ciphertext: Buffer | null;
+    pending_email_nonce: Buffer | null;
+    pending_email_auth_tag: Buffer | null;
+    pending_email_key_version: number | null;
+    pending_email_lookup_hash: string | null;
     email_change_stage: "current" | "new" | null;
     email_change_token_hash: string | null;
     email_change_expires_at: string | null;

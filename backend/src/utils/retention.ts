@@ -49,7 +49,11 @@ const retentionQueries: { name: string; sql: string }[] = [
         name: "pending_email_changes",
         sql: `
             UPDATE users
-            SET pending_email = NULL,
+            SET pending_email_ciphertext = NULL,
+                pending_email_nonce = NULL,
+                pending_email_auth_tag = NULL,
+                pending_email_key_version = NULL,
+                pending_email_lookup_hash = NULL,
                 email_change_stage = NULL,
                 email_change_token_hash = NULL,
                 email_change_expires_at = NULL

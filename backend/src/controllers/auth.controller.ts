@@ -40,6 +40,12 @@ import {
     hashEmailCode,
     safeEqualHex,
 } from "../utils/codes.js";
+import {
+    createEmailLookupHash,
+    decryptEmail,
+    encryptEmail,
+    normalizeEmail,
+} from "../services/emailCrypto.service.js";
 
 dotenv.config({ quiet: true });
 
@@ -50,10 +56,12 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         const validateData = registerSchema.parse(req.body);
 
         const { username, email, password } = validateData;
+        const normalizedEmail = normalizeEmail(email);
+        const emailLookupHash = createEmailLookupHash(normalizedEmail);
 
         const [existingEmailUser] = await pool.execute<IUser[]>(
-            "SELECT * FROM users WHERE email = ?",
-            [email],
+            "SELECT id FROM users WHERE email_lookup_hash = ?",
+            [emailLookupHash],
         );
 
         if (existingEmailUser.length) {
@@ -85,12 +93,21 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         const verificationToken = crypto.randomBytes(32).toString("hex");
         const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
+        const encryptedEmail = encryptEmail(normalizedEmail, {
+            table: "users",
+            column: "email",
+        });
+
         const [result] = await pool.execute<ResultSetHeader>(
             `
                 INSERT INTO users
                     (
                         username,
-                        email,
+                        email_ciphertext,
+                        email_nonce,
+                        email_auth_tag,
+                        email_key_version,
+                        email_lookup_hash,
                         password,
                         is_verified,
                         verification_token,
@@ -100,11 +117,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
                         privacy_accepted_at,
                         privacy_version
                     )
-                VALUES (?, ?, ?, FALSE, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, ?, ?)
             `,
             [
                 username,
-                email,
+                encryptedEmail.ciphertext,
+                encryptedEmail.nonce,
+                encryptedEmail.authTag,
+                encryptedEmail.keyVersion,
+                encryptedEmail.lookupHash,
                 hashedPassword,
                 verificationToken,
                 verificationExpires,
@@ -126,30 +147,16 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
         const userId = result.insertId;
 
-        const [user] = await pool.execute<IUser[]>(
-            "SELECT * FROM users WHERE email = ?",
-            [email],
-        );
-
-        if (!user.length) {
-            res.status(400).json({
-                status: "error",
-                message: "Failed to retrieve user",
-            });
-
-            return;
-        }
-
         const verificationUrl = `${process.env.WEB_URL}/verifyEmail?token=${verificationToken}`;
 
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: email,
+            to: normalizedEmail,
             subject: "Welcome! Activate your account",
             html: emailTemplate({
                 logo: "cid:app-logo",
                 title: "Verify Email",
-                heading: `Welcome, ${user[0].username}!`,
+                heading: `Welcome, ${username}!`,
                 description:
                     "Thanks for creating an account. Please verify your email address to activate your account.",
                 buttonText: "Verify Email",
@@ -345,17 +352,34 @@ export const resendVerificationEmail = async (
 ): Promise<void> => {
     try {
         const { email } = resendVerificationSchema.parse(req.body);
+        const emailLookupHash = createEmailLookupHash(email);
 
         const [rows] = await pool.execute<
-            (Pick<IUser, "id" | "username" | "email" | "is_verified"> &
+            (Pick<
+                IUser,
+                | "id"
+                | "username"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+                | "is_verified"
+            > &
                 RowDataPacket)[]
         >(
             `
-                SELECT id, username, email, is_verified
+                SELECT
+                    id,
+                    username,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    is_verified
                 FROM users
-                WHERE email = ?
+                WHERE email_lookup_hash = ?
             `,
-            [email],
+            [emailLookupHash],
         );
 
         const user = rows[0];
@@ -395,9 +419,19 @@ export const resendVerificationEmail = async (
 
         const verificationUrl = `${process.env.WEB_URL}/verifyEmail?token=${verificationToken}`;
 
+        const recipientEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: user.email,
+            to: recipientEmail,
             subject: "Confirm your email address",
             html: emailTemplate({
                 logo: "cid:app-logo",
@@ -510,10 +544,11 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         const validateData = loginSchema.parse(req.body);
 
         const { email, password, acceptTerms } = validateData;
+        const emailLookupHash = createEmailLookupHash(email);
 
         const [user] = await pool.execute<IUser[]>(
-            "SELECT * FROM users WHERE email = ?",
-            [email],
+            "SELECT * FROM users WHERE email_lookup_hash = ?",
+            [emailLookupHash],
         );
 
         if (
@@ -694,9 +729,19 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             ],
         );
 
+        const loginRecipientEmail = decryptEmail(
+            {
+                ciphertext: user[0].email_ciphertext,
+                nonce: user[0].email_nonce,
+                authTag: user[0].email_auth_tag,
+                keyVersion: user[0].email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: user[0].email,
+            to: loginRecipientEmail,
             subject: `${code} - your login code`,
             html: emailTemplate({
                 logo: "cid:app-logo",
@@ -888,10 +933,25 @@ export const verifyLoginEmailCode = async (
         }
 
         const [userRows] = await pool.execute<
-            (Pick<IUser, "id" | "username" | "email"> & RowDataPacket)[]
+            (Pick<
+                IUser,
+                | "id"
+                | "username"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+            > &
+                RowDataPacket)[]
         >(
             `
-                SELECT id, username, email
+                SELECT
+                    id,
+                    username,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version
                 FROM users
                 WHERE id = ?
             `,
@@ -954,7 +1014,20 @@ export const verifyLoginEmailCode = async (
             refreshToken,
         });
 
-        sendLoginNotificationEmail(user, req).catch((error) => {
+        const notificationEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
+        sendLoginNotificationEmail(
+            { id: user.id, username: user.username, email: notificationEmail },
+            req,
+        ).catch((error) => {
             req.log.error(
                 {
                     err: error,
@@ -1005,7 +1078,10 @@ export const resendLoginEmailCode = async (
 
         const [rows] = await pool.execute<
             (Pick<ILoginEmailCodes, "id" | "user_id"> & {
-                email: string;
+                email_ciphertext: Buffer;
+                email_nonce: Buffer;
+                email_auth_tag: Buffer;
+                email_key_version: number;
                 username: string;
                 seconds_since_sent: number;
             } & RowDataPacket)[]
@@ -1015,7 +1091,10 @@ export const resendLoginEmailCode = async (
                     c.id,
                     c.user_id,
                     TIMESTAMPDIFF(SECOND, c.last_sent_at, NOW()) AS seconds_since_sent,
-                    u.email,
+                    u.email_ciphertext,
+                    u.email_nonce,
+                    u.email_auth_tag,
+                    u.email_key_version,
                     u.username
                 FROM login_email_codes c
                 JOIN users u ON u.id = c.user_id
@@ -1080,9 +1159,19 @@ export const resendLoginEmailCode = async (
             [hashEmailCode(session.user_id, code), 10, session.id],
         );
 
+        const sessionEmail = decryptEmail(
+            {
+                ciphertext: session.email_ciphertext,
+                nonce: session.email_nonce,
+                authTag: session.email_auth_tag,
+                keyVersion: session.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: session.email,
+            to: sessionEmail,
             subject: `${code} - your login code`,
             html: emailTemplate({
                 logo: "cid:app-logo",
@@ -1175,6 +1264,8 @@ export const forgotPassword = async (
         const validateData = forgotPasswordSchema.parse(req.body);
 
         const { email } = validateData;
+        const normalizedEmail = normalizeEmail(email);
+        const emailLookupHash = createEmailLookupHash(normalizedEmail);
 
         req.log.info(
             { audit: true, event: "auth.password_reset_requested" },
@@ -1182,14 +1273,15 @@ export const forgotPassword = async (
         );
 
         const [user] = await pool.execute<IUser[]>(
-            "SELECT * FROM users WHERE email = ?",
-            [email],
+            "SELECT * FROM users WHERE email_lookup_hash = ?",
+            [emailLookupHash],
         );
 
         if (!user.length) {
-            res.status(401).json({
-                status: "error",
-                message: "Invalid email",
+            res.status(200).send({
+                status: "message",
+                message:
+                    "Check your email for instructions on resetting your password",
             });
 
             return;
@@ -1198,7 +1290,7 @@ export const forgotPassword = async (
         if (!user[0].password) {
             const mailOptions = {
                 from: process.env.EMAIL_USER,
-                to: email,
+                to: normalizedEmail,
                 subject: "Password reset request",
                 html: emailTemplate({
                     logo: "cid:app-logo",
@@ -1273,7 +1365,7 @@ export const forgotPassword = async (
 
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: email,
+            to: normalizedEmail,
             subject: "Password Reset",
             text: `Click the following link to reset your password: ${process.env.WEB_URL}/resetPassword?token=${token}&id=${user[0].id}`,
         };
@@ -1441,9 +1533,19 @@ export const resetPassword = async (
             userId,
         ]);
 
+        const resetRecipientEmail = decryptEmail(
+            {
+                ciphertext: existingIdUser[0].email_ciphertext,
+                nonce: existingIdUser[0].email_nonce,
+                authTag: existingIdUser[0].email_auth_tag,
+                keyVersion: existingIdUser[0].email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: existingIdUser[0].email,
+            to: resetRecipientEmail,
             subject: "Password Reset Successfully",
             text: `Your password has been changed successfully`,
         };

@@ -4,6 +4,11 @@ import crypto from "crypto";
 import type { IGoogleProfile, IUser } from "../types/interfaces.js";
 import { pool } from "../db/pool.js";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import {
+    createEmailLookupHash,
+    encryptEmail,
+    normalizeEmail,
+} from "../services/emailCrypto.service.js";
 
 dotenv.config({ quiet: true });
 
@@ -44,7 +49,7 @@ export async function exchangeCodeForProfile(
 
     return {
         googleId: payload.sub,
-        email: payload.email,
+        email: normalizeEmail(payload.email),
         emailVerified: payload.email_verified ?? false,
     };
 }
@@ -93,11 +98,19 @@ export async function findOrCreateGoogleUser(
         return byGoogleId[0].id;
     }
 
+    const normalizedProfileEmail = normalizeEmail(profile.email);
+    const emailLookupHash = createEmailLookupHash(normalizedProfileEmail);
+
     const [byEmail] = await pool.execute<
         (Pick<IUser, "id" | "google_id" | "is_verified"> & RowDataPacket)[]
-    >(`SELECT id, google_id, is_verified FROM users WHERE email = ?`, [
-        profile.email,
-    ]);
+    >(
+        `
+            SELECT id, google_id, is_verified
+            FROM users
+            WHERE email_lookup_hash = ?
+        `,
+        [emailLookupHash],
+    );
 
     if (byEmail[0] && byEmail[0].is_verified) {
         await pool.execute(
@@ -152,12 +165,20 @@ export async function findOrCreateGoogleUser(
     }
 
     const username = await createUsername();
+    const encryptedEmail = encryptEmail(normalizedProfileEmail, {
+        table: "users",
+        column: "email",
+    });
 
     const [result] = await pool.execute<ResultSetHeader>(
         `
             INSERT INTO users 
                 (
-                    email, 
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    email_lookup_hash,
                     google_id, 
                     auth_provider, 
                     username,
@@ -168,10 +189,14 @@ export async function findOrCreateGoogleUser(
                     privacy_accepted_at,
                     privacy_version
                 )
-            VALUES (?, ?, 'google', ?, NULL, TRUE, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'google', ?, NULL, TRUE, ?, ?, ?, ?)
         `,
         [
-            profile.email,
+            encryptedEmail.ciphertext,
+            encryptedEmail.nonce,
+            encryptedEmail.authTag,
+            encryptedEmail.keyVersion,
+            encryptedEmail.lookupHash,
             profile.googleId,
             username,
             new Date(),

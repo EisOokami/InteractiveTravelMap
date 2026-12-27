@@ -26,6 +26,14 @@ import {
     hashDeletionCode,
     safeEqualHex,
 } from "../utils/codes.js";
+import {
+    createEmailLookupHash,
+    decryptEmail,
+    decryptOptionalEmail,
+    encryptEmail,
+    normalizeEmail,
+    timingSafeEqualHash,
+} from "../services/emailCrypto.service.js";
 import { decryptMfaSecret, generateRawToken, hashToken } from "../utils/mfa.js";
 import { OTP } from "otplib";
 import { emailTemplate } from "../utils/emailTemplate.js";
@@ -63,11 +71,21 @@ export const me = async (
             return;
         }
 
+        const decryptedEmail = decryptEmail(
+            {
+                ciphertext: user[0].email_ciphertext,
+                nonce: user[0].email_nonce,
+                authTag: user[0].email_auth_tag,
+                keyVersion: user[0].email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         res.status(200).json({
             status: "success",
             message: "User found",
             id,
-            email: user[0].email,
+            email: decryptedEmail,
             username: user[0].username,
             mfa_enabled: user[0].mfa_enabled,
             auth_provider: user[0].auth_provider,
@@ -182,9 +200,34 @@ export const updateProfile = async (
         const { id } = req.user;
 
         const [rows] = await pool.execute<
-            (Pick<IUser, "id" | "username" | "email" | "password"> &
+            (Pick<
+                IUser,
+                | "id"
+                | "username"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+                | "email_lookup_hash"
+                | "password"
+            > &
                 RowDataPacket)[]
-        >("SELECT id, username, email, password FROM users WHERE id = ?", [id]);
+        >(
+            `
+                SELECT
+                    id,
+                    username,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    email_lookup_hash,
+                    password
+                FROM users
+                WHERE id = ?
+            `,
+            [id],
+        );
 
         const currentUser = rows[0];
 
@@ -197,7 +240,12 @@ export const updateProfile = async (
             return;
         }
 
-        const isEmailChanged = email !== currentUser.email.trim().toLowerCase();
+        const normalizedEmail = normalizeEmail(email);
+        const newEmailLookupHash = createEmailLookupHash(normalizedEmail);
+        const isEmailChanged = !timingSafeEqualHash(
+            newEmailLookupHash,
+            currentUser.email_lookup_hash,
+        );
 
         if (isEmailChanged && currentUser.password) {
             const isPasswordValid =
@@ -226,7 +274,10 @@ export const updateProfile = async (
         if (isEmailChanged) {
             const [emailOwner] = await pool.execute<
                 (Pick<IUser, "id"> & RowDataPacket)[]
-            >("SELECT id FROM users WHERE email = ? AND id != ?", [email, id]);
+            >(
+                "SELECT id FROM users WHERE email_lookup_hash = ? AND id != ?",
+                [newEmailLookupHash, id],
+            );
 
             if (emailOwner.length) {
                 res.status(409).json({
@@ -276,24 +327,50 @@ export const updateProfile = async (
         }
 
         const approvalToken = generateRawToken();
+        const encryptedPending = encryptEmail(normalizedEmail, {
+            table: "users",
+            column: "pending_email",
+        });
 
         await pool.execute(
             `
                 UPDATE users
-                SET pending_email = ?,
+                SET pending_email_ciphertext = ?,
+                    pending_email_nonce = ?,
+                    pending_email_auth_tag = ?,
+                    pending_email_key_version = ?,
+                    pending_email_lookup_hash = ?,
                     email_change_stage = 'current',
                     email_change_token_hash = ?,
                     email_change_expires_at = DATE_ADD(NOW(), INTERVAL 24 HOUR)
                 WHERE id = ?
             `,
-            [email, hashToken(approvalToken), id],
+            [
+                encryptedPending.ciphertext,
+                encryptedPending.nonce,
+                encryptedPending.authTag,
+                encryptedPending.keyVersion,
+                encryptedPending.lookupHash,
+                hashToken(approvalToken),
+                id,
+            ],
+        );
+
+        const currentEmail = decryptEmail(
+            {
+                ciphertext: currentUser.email_ciphertext,
+                nonce: currentUser.email_nonce,
+                authTag: currentUser.email_auth_tag,
+                keyVersion: currentUser.email_key_version,
+            },
+            { table: "users", column: "email" },
         );
 
         try {
             await sendEmailChangeApproval(
                 username,
-                currentUser.email,
-                email,
+                currentEmail,
+                normalizedEmail,
                 approvalToken,
             );
         } catch (error) {
@@ -370,25 +447,54 @@ export const confirmEmailChange = async (
                 IUser,
                 | "id"
                 | "username"
-                | "email"
-                | "pending_email"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+                | "pending_email_ciphertext"
+                | "pending_email_nonce"
+                | "pending_email_auth_tag"
+                | "pending_email_key_version"
                 | "email_change_stage"
             > &
                 RowDataPacket)[]
         >(
             `
-                SELECT id, username, email, pending_email, email_change_stage
+                SELECT
+                    id,
+                    username,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    pending_email_ciphertext,
+                    pending_email_nonce,
+                    pending_email_auth_tag,
+                    pending_email_key_version,
+                    email_change_stage
                 FROM users
                 WHERE email_change_token_hash = ?
                     AND email_change_expires_at > NOW()
-                    AND pending_email IS NOT NULL
+                    AND pending_email_ciphertext IS NOT NULL
             `,
             [tokenHash],
         );
 
         const user = rows[0];
 
-        if (!user || !user.pending_email || !user.email_change_stage) {
+        const pendingEmail = user
+            ? decryptOptionalEmail(
+                  {
+                      ciphertext: user.pending_email_ciphertext,
+                      nonce: user.pending_email_nonce,
+                      authTag: user.pending_email_auth_tag,
+                      keyVersion: user.pending_email_key_version,
+                  },
+                  { table: "users", column: "pending_email" },
+              )
+            : null;
+
+        if (!user || !pendingEmail || !user.email_change_stage) {
             req.log.warn(
                 {
                     audit: true,
@@ -434,7 +540,7 @@ export const confirmEmailChange = async (
             try {
                 await sendEmailChangeConfirmation(
                     user.username,
-                    user.pending_email,
+                    pendingEmail,
                     confirmationToken,
                 );
             } catch (error) {
@@ -475,10 +581,15 @@ export const confirmEmailChange = async (
             return;
         }
 
+        const nextEmailEncrypted = encryptEmail(pendingEmail, {
+            table: "users",
+            column: "email",
+        });
+
         const [emailOwner] = await pool.execute<
             (Pick<IUser, "id"> & RowDataPacket)[]
-        >("SELECT id FROM users WHERE email = ? AND id != ?", [
-            user.pending_email,
+        >("SELECT id FROM users WHERE email_lookup_hash = ? AND id != ?", [
+            nextEmailEncrypted.lookupHash,
             user.id,
         ]);
 
@@ -494,8 +605,16 @@ export const confirmEmailChange = async (
         const [result] = await pool.execute<ResultSetHeader>(
             `
                 UPDATE users
-                SET email = pending_email,
-                    pending_email = NULL,
+                SET email_ciphertext = ?,
+                    email_nonce = ?,
+                    email_auth_tag = ?,
+                    email_key_version = ?,
+                    email_lookup_hash = ?,
+                    pending_email_ciphertext = NULL,
+                    pending_email_nonce = NULL,
+                    pending_email_auth_tag = NULL,
+                    pending_email_key_version = NULL,
+                    pending_email_lookup_hash = NULL,
                     email_change_stage = NULL,
                     email_change_token_hash = NULL,
                     email_change_expires_at = NULL,
@@ -506,7 +625,15 @@ export const confirmEmailChange = async (
                     AND email_change_token_hash = ?
                     AND email_change_stage = 'new'
             `,
-            [user.id, tokenHash],
+            [
+                nextEmailEncrypted.ciphertext,
+                nextEmailEncrypted.nonce,
+                nextEmailEncrypted.authTag,
+                nextEmailEncrypted.keyVersion,
+                nextEmailEncrypted.lookupHash,
+                user.id,
+                tokenHash,
+            ],
         );
 
         if (result.affectedRows === 0) {
@@ -528,10 +655,20 @@ export const confirmEmailChange = async (
             "Email changed",
         );
 
+        const previousEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         sendEmailChangedNotice(
             user.username,
-            user.email,
-            user.pending_email,
+            previousEmail,
+            pendingEmail,
         ).catch((error: unknown) => {
             req.log.error(
                 {
@@ -745,7 +882,10 @@ export const initiateAccountDeletion = async (
                 IUser,
                 | "id"
                 | "password"
-                | "email"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
                 | "username"
                 | "mfa_enabled"
                 | "auth_provider"
@@ -753,7 +893,16 @@ export const initiateAccountDeletion = async (
                 RowDataPacket)[]
         >(
             `
-                SELECT id, password, email, username, mfa_enabled, auth_provider
+                SELECT
+                    id,
+                    password,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    username,
+                    mfa_enabled,
+                    auth_provider
                 FROM users
                 WHERE id = ?
             `,
@@ -860,9 +1009,19 @@ export const initiateAccountDeletion = async (
             [tempTokenHash, paramId, hashDeletionCode(paramId, code), 10],
         );
 
+        const deletionRecipientEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: user.email,
+            to: deletionRecipientEmail,
             subject: `${code} - confirm account deletion`,
             html: emailTemplate({
                 logo: "cid:app-logo",
@@ -1284,7 +1443,11 @@ export const resendAccountDeletionCode = async (
                 "id" | "user_id" | "method" | "attempts"
             > & { seconds_since_sent: number } & Pick<
                     IUser,
-                    "email" | "username"
+                    | "email_ciphertext"
+                    | "email_nonce"
+                    | "email_auth_tag"
+                    | "email_key_version"
+                    | "username"
                 > &
                 RowDataPacket)[]
         >(
@@ -1295,7 +1458,10 @@ export const resendAccountDeletionCode = async (
                     s.method,
                     s.attempts,
                     TIMESTAMPDIFF(SECOND, s.last_sent_at, NOW()) AS seconds_since_sent,
-                    u.email,
+                    u.email_ciphertext,
+                    u.email_nonce,
+                    u.email_auth_tag,
+                    u.email_key_version,
                     u.username
                 FROM account_deletion_sessions s
                 JOIN users u ON u.id = s.user_id
@@ -1342,9 +1508,19 @@ export const resendAccountDeletionCode = async (
             [hashDeletionCode(paramId, code), 10, session.id],
         );
 
+        const sessionEmail = decryptEmail(
+            {
+                ciphertext: session.email_ciphertext,
+                nonce: session.email_nonce,
+                authTag: session.email_auth_tag,
+                keyVersion: session.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const mailOptions = {
             from: process.env.EMAIL_USER,
-            to: session.email,
+            to: sessionEmail,
             subject: `${code} - confirm account deletion`,
             html: emailTemplate({
                 logo: "cid:app-logo",

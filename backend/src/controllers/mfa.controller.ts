@@ -26,6 +26,7 @@ import { generateCsrfToken } from "../utils/csrf.js";
 import { createAccessToken, createRefreshToken } from "../utils/jwt.js";
 import bcrypt from "bcryptjs";
 import { sendLoginNotificationEmail } from "../utils/loginNotificationEmail.js";
+import { decryptEmail } from "../services/emailCrypto.service.js";
 import dotenv from "dotenv";
 
 dotenv.config({ quiet: true });
@@ -49,8 +50,30 @@ export const setupMfa = async (
         }
 
         const [rows] = await pool.execute<
-            (Pick<IUser, "id" | "email" | "mfa_enabled"> & RowDataPacket)[]
-        >("SELECT id, email, mfa_enabled FROM users WHERE id = ?", [userId]);
+            (Pick<
+                IUser,
+                | "id"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+                | "mfa_enabled"
+            > &
+                RowDataPacket)[]
+        >(
+            `
+                SELECT
+                    id,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
+                    mfa_enabled
+                FROM users
+                WHERE id = ?
+            `,
+            [userId],
+        );
 
         const user = rows[0];
 
@@ -89,9 +112,19 @@ export const setupMfa = async (
             return;
         }
 
+        const userEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
         const otpauthUri = otp.generateURI({
             issuer: "Interactive Travel Map",
-            label: user.email,
+            label: userEmail,
             secret,
         });
         const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri);
@@ -358,14 +391,25 @@ export const verifyMfa = async (req: Request, res: Response): Promise<void> => {
         }
 
         const [userRows] = await pool.execute<
-            (Pick<IUser, "id" | "username" | "email"> &
+            (Pick<
+                IUser,
+                | "id"
+                | "username"
+                | "email_ciphertext"
+                | "email_nonce"
+                | "email_auth_tag"
+                | "email_key_version"
+            > &
                 RowDataPacket & { mfa_secret: Buffer | null })[]
         >(
             `
                 SELECT
                     id,
                     username,
-                    email,
+                    email_ciphertext,
+                    email_nonce,
+                    email_auth_tag,
+                    email_key_version,
                     mfa_secret
                 FROM users
                 WHERE id = ?
@@ -515,7 +559,20 @@ export const verifyMfa = async (req: Request, res: Response): Promise<void> => {
             refreshToken,
         });
 
-        sendLoginNotificationEmail(user, req).catch((error) => {
+        const notificationEmail = decryptEmail(
+            {
+                ciphertext: user.email_ciphertext,
+                nonce: user.email_nonce,
+                authTag: user.email_auth_tag,
+                keyVersion: user.email_key_version,
+            },
+            { table: "users", column: "email" },
+        );
+
+        sendLoginNotificationEmail(
+            { id: user.id, username: user.username, email: notificationEmail },
+            req,
+        ).catch((error) => {
             req.log.error(
                 {
                     err: error,
